@@ -1,0 +1,54 @@
+# Minimal starter workflow for the SpoutBrowser self-build.
+# The actual build logic is in build-spoutbrowser.ps1 on the
+# "spoutbrowser-build" branch, so Muse can fix/adjust it directly;
+# pushing that script retriggers this workflow.
+# This file itself has to be created once by hand in the GitHub web
+# UI, because the Muse GitHub App has no workflows permission.
+
+name: Build SpoutBrowser (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-spoutbrowser-windows.yml"
+      - "build-spoutbrowser.ps1"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # windows-2022 still ships Visual Studio 2022, which the upstream
+    # generate script requires (CMake generator "Visual Studio 17").
+    runs-on: windows-2022
+    timeout-minutes: 120
+
+    steps:
+      - name: Check out build script (this branch)
+        uses: actions/checkout@v4
+
+      - name: Check out SpoutBrowser source (pinned upstream commit)
+        uses: actions/checkout@v4
+        with:
+          repository: bntre/SpoutBrowser
+          ref: 27c1ea0d404a37351bfa5a6ca42bed4f0515355d
+          # Short path: CEF distribution paths get long.
+          path: sb
+
+      - name: Set up Python 3.11 (upstream prerequisite: 3.9-3.11)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name and package SpoutBrowser
+        shell: pwsh
+        run: ./build-spoutbrowser.ps1
+
+      - name: Upload SpoutBrowser zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpoutBrowser-selfbuilt-win64
+          path: SpoutBrowser-selfbuilt-win64.zip
+          if-no-files-found: error
+          retention-days: 14
