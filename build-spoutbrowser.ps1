@@ -15,6 +15,13 @@
 # "exit code 1" visible without login. So: build from a short path
 # (C:\sb, CEF paths get long), and on failure emit the last log lines
 # as ::error:: annotations plus step summary, readable without login.
+# v3 (2026-12-30): v2 run got into the cefclient compile and failed
+# after ~3min, but GitHub keeps only the first 10 annotations, which
+# were just compiled-file names from the log tail - the actual error
+# lines never became visible. So on failure emit at most 9 filtered
+# annotations: last phase, first error-looking lines, last log lines.
+# Also cap build parallelism (unbounded parallel cl.exe can run the
+# runner out of memory).
 
 param([switch]$Inner)
 
@@ -29,12 +36,26 @@ if (-not $Inner) {
   $code = $LASTEXITCODE
   if ($null -eq $code) { $code = 1 }
   if ($code -ne 0) {
-    Write-Host "::error::SpoutBrowser build failed with exit code $code - last log lines follow"
     if (Test-Path $log) {
-      $tail = Get-Content $log -Tail 80
-      foreach ($line in $tail) {
-        $escaped = $line -replace '%', '%25' -replace "`r", '%0D'
+      $all = Get-Content $log
+      $tail = $all | Select-Object -Last 80
+      # GitHub shows only the first 10 annotations of a step, so keep
+      # the total at 9 and spend them on the lines that name the cause.
+      $phase = $all | Where-Object { $_ -match '^== ' } |
+        Select-Object -Last 1
+      Write-Host "::error::SpoutBrowser build failed exit $code - last phase: $phase"
+      $errLines = $all | Where-Object {
+        $_ -match '(?i)error|FAILED|fatal|exception|not found|No such|MSB\d|LNK\d|C\d{4}:'
+      } | Select-Object -Unique -First 6
+      foreach ($line in $errLines) {
+        $escaped = $line.Trim() -replace '%', '%25' -replace "`r", '%0D'
+        if ($escaped.Length -gt 400) { $escaped = $escaped.Substring(0, 400) }
         Write-Host "::error::$escaped"
+      }
+      foreach ($line in ($all | Select-Object -Last 2)) {
+        $escaped = $line.Trim() -replace '%', '%25' -replace "`r", '%0D'
+        if ($escaped.Length -gt 400) { $escaped = $escaped.Substring(0, 400) }
+        Write-Host "::error::LAST: $escaped"
       }
       if ($env:GITHUB_STEP_SUMMARY) {
         Add-Content $env:GITHUB_STEP_SUMMARY "## SpoutBrowser build failed (exit $code)"
@@ -93,7 +114,7 @@ $build = Get-ChildItem -Directory (Join-Path $sb "_cef_binary\*\build") |
   Select-Object -First 1 -ExpandProperty FullName
 if (-not $build) { throw "CEF build directory not found" }
 Write-Host "Build dir: $build"
-cmake --build $build --config Release --target cefclient --parallel
+cmake --build $build --config Release --target cefclient --parallel 4
 if ($LASTEXITCODE -ne 0) { throw "cefclient build failed ($LASTEXITCODE)" }
 
 Phase "Package SpoutBrowser folder"
