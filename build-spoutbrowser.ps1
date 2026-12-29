@@ -22,6 +22,11 @@
 # annotations: last phase, first error-looking lines, last log lines.
 # Also cap build parallelism (unbounded parallel cl.exe can run the
 # runner out of memory).
+# v4 (2026-12-30): v3 diagnostics worked - compile+link succeeded and
+# the failure was in packaging: "cefclient.exe (Release) not found".
+# With USE_SANDBOX (default) the cefclient target is a DLL renamed to
+# SpoutBrowser.dll plus CEF's bootstrap.exe copied as SpoutBrowser.exe,
+# so no cefclient.exe exists. Package SpoutBrowser.exe (+ .dll).
 
 param([switch]$Inner)
 
@@ -118,10 +123,22 @@ cmake --build $build --config Release --target cefclient --parallel 4
 if ($LASTEXITCODE -ne 0) { throw "cefclient build failed ($LASTEXITCODE)" }
 
 Phase "Package SpoutBrowser folder"
-$exe = Get-ChildItem -Recurse -Filter "cefclient.exe" (Join-Path $sb "_cef_binary") |
+# Sandbox build: SpoutBrowser.exe (bootstrap) + SpoutBrowser.dll.
+# Non-sandbox fallback: cefclient.exe.
+$exe = Get-ChildItem -Recurse -Filter "SpoutBrowser.exe" (Join-Path $sb "_cef_binary") |
   Where-Object { $_.FullName -match "\\Release\\" } |
   Select-Object -First 1
-if (-not $exe) { throw "cefclient.exe (Release) not found" }
+if (-not $exe) {
+  $exe = Get-ChildItem -Recurse -Filter "cefclient.exe" (Join-Path $sb "_cef_binary") |
+    Where-Object { $_.FullName -match "\\Release\\" } |
+    Select-Object -First 1
+}
+if (-not $exe) {
+  $found = Get-ChildItem -Recurse -Include *.exe, *.dll (Join-Path $sb "_cef_binary") |
+    Where-Object { $_.FullName -match "\\Release\\" } |
+    Select-Object -First 10 -ExpandProperty FullName
+  throw "SpoutBrowser.exe/cefclient.exe (Release) not found; Release binaries: $($found -join '; ')"
+}
 $src = $exe.Directory.FullName
 Write-Host "Output dir: $src"
 Get-ChildItem $src | Format-Table Name, Length
@@ -133,10 +150,17 @@ Copy-Item "$src\*" $dist -Recurse -Force
 Get-ChildItem $dist -Recurse -Include *.pdb, *.lib, *.exp |
   Remove-Item -Force
 # Match the demo/full naming so existing start .bat files work.
-Rename-Item (Join-Path $dist "cefclient.exe") "SpoutBrowser.exe"
+if (Test-Path (Join-Path $dist "cefclient.exe")) {
+  Rename-Item (Join-Path $dist "cefclient.exe") "SpoutBrowser.exe"
+}
 
-foreach ($needed in "SpoutBrowser.exe", "libcef.dll", "icudtl.dat",
-                    "resources.pak", "chrome_100_percent.pak") {
+$neededFiles = @("SpoutBrowser.exe", "libcef.dll", "icudtl.dat",
+                 "resources.pak", "chrome_100_percent.pak")
+# Sandbox build needs its DLL next to the bootstrap exe.
+if (Test-Path (Join-Path $src "SpoutBrowser.dll")) {
+  $neededFiles += "SpoutBrowser.dll"
+}
+foreach ($needed in $neededFiles) {
   if (-not (Test-Path (Join-Path $dist $needed))) {
     throw "Missing in package: $needed"
   }
