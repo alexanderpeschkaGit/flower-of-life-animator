@@ -10,7 +10,7 @@ herauskommt. Aufruf:
     python3 tools/repack.py <modul-verzeichnis> [index.html]
 
 Modul-Dateien: core.css/js, desktop.css/js, mobile.css/js,
-preview.css/js, output.css/js, slim.css/js
+preview.css/js, output.css/js, handy.css/js, slim.css/js
 """
 import base64
 import pathlib
@@ -20,7 +20,8 @@ import sys
 NAMES = [
     "core.css", "core.js", "desktop.css", "desktop.js",
     "mobile.css", "mobile.js", "preview.css", "preview.js",
-    "output.css", "output.js", "slim.css", "slim.js",
+    "output.css", "output.js", "handy.css", "handy.js",
+    "slim.css", "slim.js",
 ]
 PATTERN = re.compile(
     r"data:(text/css|application/javascript);base64,([A-Za-z0-9+/=]*)")

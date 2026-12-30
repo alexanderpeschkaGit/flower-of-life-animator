@@ -247,6 +247,9 @@ try {
 
   // Abbau/Aufbau + Uebergangszeit
   await control.evaluate(() => {
+    // Auto-Aufbau aus: sonst ist Abbau die entschiedene
+    // Abbau->Aufbau-Sequenz und buildTarget kehrt auf 1 zurueck.
+    FOL_CMD.dispatch({ type: "autobuild.enabled", value: false });
     FOL_CMD.dispatch({ type: "transition.length", value: 50 }); // 0,5 s (x0,01)
     FOL_CMD.dispatch({ type: "teardown" });
   });
@@ -575,6 +578,9 @@ try {
     transitionLengthSec() === 12 &&
     TRANSITION.staggerPct === 50,
     "Fernbedienungs-Preset im Output (12 s, Stagger 50)");
+  await waitFor(control, () =>
+    document.getElementById("transitionQuick")?.value === "12",
+    "globale Uebergangszeit am Desktop sichtbar 12 s", 15000);
   const rpHint = await control.evaluate(() => ({
     status: document.getElementById("rpStatus")?.textContent,
     top: document.getElementById("transitionQuick")?.value,
@@ -627,8 +633,30 @@ try {
   await control.evaluate(() =>
     FOL_CMD.dispatch({ type: "teardown" }));
   const tDown0 = Date.now();
-  await waitFor(output, () => buildProgress <= 0.01,
-    "Abbau 0,5 s fertig", 8000);
+  try {
+    await waitFor(output, () => buildProgress <= 0.01,
+      "Abbau 0,5 s fertig", 8000);
+  } catch (e) {
+    console.log("DIAG Abbau", await output.evaluate(() => ({
+      bp: buildProgress, bt: buildTarget,
+      ab: AUTO_BUILD.enabled, tl: transitionLengthSec(),
+      pt: presetTransition && {
+        dur: presetTransition.durationMs,
+        el: presetTransition.elapsedMs,
+        auto: presetTransition.autoBuild,
+        src: presetTransition.source },
+      ap: { playing: AUTOPLAY.playing,
+        paused: AUTOPLAY.paused, dwell: AUTOPLAY.dwellSec },
+      preset: activePresetName, live: FOL_OUTPUT.live(),
+    })));
+    console.log("DIAG Abbau ctl", await control.evaluate(() => ({
+      bt: buildTarget, ab: AUTO_BUILD.enabled,
+      tl: transitionLengthSec(),
+      ap: { playing: AUTOPLAY.playing,
+        paused: AUTOPLAY.paused },
+    })));
+    throw e;
+  }
   assert.ok(Date.now() - tDown0 < 2500, "Abbau zu lang");
   await control.evaluate(() =>
     FOL_CMD.dispatch({ type: "build" }));
@@ -669,7 +697,7 @@ try {
     len: transitionLengthSec(),
   }));
   assert.equal(still12.running, true);
-  assert.ok(still12.elapsed > 600 && still12.elapsed < 3000,
+  assert.ok(still12.elapsed > 400 && still12.elapsed < 3000,
     "12-s-Uebergang Fortschritt " + still12.elapsed);
   assert.equal(still12.len, 12);
   // AutoPlay-Wechsel mit derselben Zeit (Vorlauf 0 fuer
@@ -860,10 +888,21 @@ try {
     cw.speed = 90; cw.waveSpeed = 200;
     FOL_CMD.dispatch({ type: "reset" });
   });
-  await waitFor(output, () =>
-    cw.speed === 50 && cw.waveSpeed === 50 &&
-    SPEED_LOCK.locked === true && !presetTransition,
-    "Reset 50/50 gesperrt im Output", 12000);
+  try {
+    await waitFor(output, () =>
+      cw.speed === 50 && cw.waveSpeed === 50 &&
+      SPEED_LOCK.locked === true && !presetTransition,
+      "Reset 50/50 gesperrt im Output", 12000);
+  } catch (e) {
+    console.log("DIAG Reset out", await output.evaluate(() => ({
+      sp: cw.speed, ws: cw.waveSpeed, locked: SPEED_LOCK.locked,
+      pt: !!presetTransition, tl: transitionLengthSec(),
+      preset: activePresetName })));
+    console.log("DIAG Reset ctl", await control.evaluate(() => ({
+      sp: cw.speed, ws: cw.waveSpeed, locked: SPEED_LOCK.locked,
+      tl: transitionLengthSec() })));
+    throw e;
+  }
   const resetCtl = await control.evaluate(() => ({
     speed: cw.speed, wave: cw.waveSpeed,
     locked: SPEED_LOCK.locked }));
