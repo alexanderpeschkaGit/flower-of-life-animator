@@ -68,7 +68,7 @@ import (
 //go:embed app/index.html
 var embeddedApp []byte
 
-const relayVersion = "Phase 1 · Relay 1.0 · 2026-12-30"
+const relayVersion = "Phase 1.1 · Relay 1.1 · 2026-12-30"
 const maxMessageBytes = 4 << 20 // Preset-Bundle + Snapshot passen locker
 const maxCacheBytes = 8 << 20   // Zwischenspeicher-Deckel gegen Missbrauch
 const maxTrustedDevices = 32
@@ -817,7 +817,7 @@ func (r *relay) handleRelayCmd(from *client, msg map[string]interface{}) {
 		reply["address"] = "/fol/relay/pairing"
 		reply["pairing"] = r.pairingJSON()
 		from.enqueue(marshalMsg(reply), false)
-		fmt.Println("Pairing erneuert: altes Token/Code ungueltig.")
+		fmt.Println("Pairing erneuert: alter QR-Code ungueltig.")
 	case "trust.revokeAll":
 		r.trustMu.Lock()
 		r.trustHashes = []string{}
@@ -1913,7 +1913,8 @@ func main() {
 	if *lan {
 		fmt.Println("--------------------------------------------------")
 		fmt.Println(" HANDY VERBINDEN (WLAN/Hotspot):")
-		fmt.Printf(" Code: %s\n", code)
+		fmt.Println(" Weg: QR-Code in Panel 11 der Desktop-Steuerung scannen.")
+		fmt.Printf(" Notfall-Code (nur Handy-Modus ohne Desktop): %s\n", code)
 		cands := lanCandidates(*port, token)
 		if len(cands) == 0 {
 			fmt.Println(" Keine LAN-IP gefunden. WLAN/Hotspot am PC an?")
@@ -1921,7 +1922,7 @@ func main() {
 		for _, cand := range cands {
 			fmt.Printf("  %s  (%s)\n", cand["url"], cand["iface"])
 		}
-		fmt.Println(" QR-Code zeigt die Desktop-Steuerung in Panel 11.")
+		fmt.Println(" Der QR-Code enthaelt alles – kein Code-Eingeben noetig.")
 		fmt.Println(" Windows-Firewall kann fragen: nur \"Privates Netzwerk\" erlauben,")
 		fmt.Println(" nicht \"Oeffentliches Netzwerk\". Verbindet sich das Handy nicht,")
 		fmt.Println(" kann das WLAN Geraete voneinander trennen (Client-Isolation):")

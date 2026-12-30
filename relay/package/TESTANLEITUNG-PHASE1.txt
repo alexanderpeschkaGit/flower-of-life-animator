@@ -1,9 +1,12 @@
-Flower of Life – Fernbedienung Phase 1: Testanleitung
-======================================================
+Flower of Life – Fernbedienung Phase 1.1: Testanleitung
+========================================================
 Stand 2026-12-30. Desktop-Steuerung + Handy-Fernbedienung +
-Relay. Die Live-Version für das Event am 31.12. ist
-unangetastet: Nichts davon ist veröffentlicht. Dieses Paket
-läuft komplett lokal auf deinem PC und im WLAN.
+Relay 1.1 (QR-Pairing, Vorschau-Fenster am Handy,
+Mehr-Gruppen einklappbar, Würfel ohne Wellen-Burst).
+WICHTIG: Neue flower-relay.exe aus diesem Paket ersetzen –
+das alte Relay serviert sonst die alte Handy-Seite und es
+kann eine Versionswarnung geben. Nach dem Veröffentlichen
+von /remote/ ggf. Strg+F5 in der Desktop-Steuerung.
 
 WICHTIG VORAB
 - Altes Relay-Fenster und alten SpoutBrowser schließen.
@@ -20,8 +23,7 @@ WICHTIG VORAB
   Ablauf, nur andere Adresse im QR-Code/Statusfenster.
 
 EIGENE PRESETS IN DER LOKALEN STEUERUNG (einmalig)
-Die neue Steuerung startet lokal aus dem Relay, weil Phase 1
-noch nicht auf der /remote/-Adresse veröffentlicht ist. Diese
+Die lokale Steuerung startet aus dem Relay. Diese
 lokale Adresse sieht deine auf GitHub Pages gespeicherten
 Presets nicht (andere Browser-Herkunft) – sie sind nicht weg,
 nur dort nicht sichtbar. Einmalig übertragen:
@@ -30,9 +32,10 @@ nur dort nicht sichtbar. Einmalig übertragen:
    "Preset-Bundle exportieren").
 2. In der neuen lokalen Steuerung im Expertenbereich die
    JSON-Datei importieren.
-Danach sind Namen/Slots auch am Handy da. Sobald Phase 1 auf
-/remote/ veröffentlicht ist, geht es wieder ohne Import mit
-start-flower-phase1-remote.bat.
+Danach sind Namen/Slots auch am Handy da. Mit der
+veröffentlichten /remote/-Steuerung geht es ohne Import
+mit start-flower-phase1-remote.bat (dort sind deine
+Pages-Presets direkt da).
 
 DURCHLAUF 1: DESKTOP + HANDY
 1. start-flower-phase1.bat doppelklicken. Das Relay-Fenster
@@ -41,10 +44,15 @@ DURCHLAUF 1: DESKTOP + HANDY
 2. Resolume: Sender muss exakt 1280x800 sein, Alpha wie
    bisher (Hintergrund sichtbar, kein schwarzer Kasten),
    Bild flüssig. Das ist der wichtigste erste Blick.
-3. In der Steuerung Panel 11 öffnen: Dort stehen QR-Code,
-   Adresse und der 6-stellige Code. Mit dem Handy den QR-Code
-   scannen (oder Adresse öffnen und Code eingeben).
-4. Handy muss verbunden zeigen, Preset-Namen im Raster,
+3. In der Steuerung Panel 11 öffnen: Dort steht nur der
+   QR-Code (+ Adresse), kein Code mehr. Mit dem Handy den
+   QR-Code scannen – fertig, nichts eingeben. Die
+   Verbinden-Karte am Handy verschwindet bei Verbindung.
+   Oben in der Steuerung steht immer der Handy-Status
+   („Handy aktiv · zuletzt: …“).
+4. Handy muss grün „Verbunden“ zeigen (grün heißt Relay
+   UND Output da; gelb „Relay verbunden · Output weg“
+   heißt Output/Spout fehlt), Preset-Namen im Raster,
    Schloss zu, Geschwindigkeit/Radiowellen 50/50.
 5. Am Handy Preset wechseln, Regler ziehen, Aufbau/Abbau,
    Pause, AutoPlay: Alles muss sofort im Output und in der
@@ -57,10 +65,18 @@ DURCHLAUF 1: DESKTOP + HANDY
    Desktop genauso. Gesperrt ändern Presets/Würfel die beiden
    Tempi nicht; manuell verstellen geht und wird der neue
    eingefrorene Wert.
-9. Vorschau am Handy (Schalter oben): Bild liegt abgedunkelt
-   hinter den Bedienelementen, kein Layout-Sprung. Desktop-
-   Vorschau bleibt davon unberührt.
-10. Speichern am Handy ("Mehr"): Neues Preset speichern,
+9. Vorschau-Fenster am Handy (fest unter der Statuszeile):
+   Aus = Platzhalter, keine Bilder (Batterie). Toggle
+   „Vorschau ein“ direkt am Fenster = Live-Bild. Wischen
+   auf dem Fenster wechselt immer Presets (rechts
+   nächstes, links vorheriges), auch wenn Vorschau aus
+   ist – das Interface darf dabei nicht sliden. Wischen
+   geht auch auf Statuszeile/Kartenflächen, nicht auf
+   Buttons/Reglern. Desktop-Vorschau (Buttons direkt in
+   Panel 11 über der Diagnose) bleibt unberührt; Diagnose
+   einklappen stoppt sie nicht mehr.
+10. "Mehr" am Handy: Gruppen klappen einzeln auf/zu (nur
+    Tempo-Sperre anfangs offen). Speichern dort: Neues Preset speichern,
     danach in der Desktop-Bibliothek prüfen. Gleichen Namen
     noch einmal speichern: Erst nach deiner Bestätigung auf
     dem Handy wird überschrieben.
@@ -79,10 +95,12 @@ Voraussetzung: Durchlauf 1 lief einmal mit Desktop, damit das
 Relay Preset-Namen/Fernbedienungs-Presets im Zwischenspeicher
 hat (Datei flower-relay-cache.json neben der EXE).
 1. Alles schließen, start-flower-handy-modus.bat starten.
-   Kein Chrome-Fenster; Code und Adresse stehen im
-   Relay-Fenster.
-2. Handy verbinden (QR gibt es hier nicht, Code/Adresse von
-   Hand oder vertrautes Handy automatisch).
+   Kein Chrome-Fenster; Notfall-Code und Adresse stehen im
+   Relay-Fenster (nur hier, ohne Desktop).
+2. Handy verbinden: Adresse öffnen und Notfall-Code in
+   der Karte „Mit dem Relay verbinden“ eingeben (steht der
+   Code in der Adresse, ist er schon eingetragen), oder
+   vertrautes Handy automatisch.
 3. Presets mit Namen, Regler, Schloss, AutoPlay müssen
    laufen. Ehrliche Anzeigen: "Audio: Desktop fehlt",
    Speichern deaktiviert – das ist so entschieden, kein Fehler.
@@ -93,8 +111,9 @@ WENN ETWAS NICHT GEHT
   privat erlaubt? Client-Isolation -> Hotspot testen. Im
   Relay-Fenster stehen die erkannten LAN-Adressen; gibt es
   mehrere QR-Codes in Panel 11, den anderen versuchen.
-- Code wird abgelehnt: Code gilt pro Relay-Start; nach
-  "Neues Token" in Panel 11 ist der alte QR/Code ungültig.
+- Code wird abgelehnt: Notfall-Code gilt pro Relay-Start;
+  nach "Neues Token" in Panel 11 ist der alte QR-Code
+  ungültig (neu scannen).
   Nach mehreren Fehlversuchen sperrt das Relay die
   Handy-Anmeldung dieser Adresse für 60 s (Brute-Force-Schutz).
 - Versionswarnung in Panel 11: Desktop-Steuerung und Relay
@@ -103,13 +122,15 @@ WENN ETWAS NICHT GEHT
 - Bildschirm-Timeout am Handy: Über die LAN-Adresse gibt es
   kein WakeLock. Display-Timeout am Handy für den Auftritt
   hoch stellen; nach Sperren verbindet es sich automatisch neu.
-- Diagnose: Am Handy in "Mehr" unten steht ein Textfeld mit
-  Diagnose + .txt-Download. Am Desktop Panel 10/11 wie bisher.
+- Diagnose: Am Handy in "Mehr" -> Gruppe "Diagnose"
+  aufklappen: Textfeld + .txt-Download. Am Desktop
+  Panel 10/11 wie bisher.
   Diese Texte kannst du in den Chat kopieren.
 
 SICHERHEIT/KURZ
-- Token/Code sind der Zugangsschlüssel im lokalen Netz: pro
-  Relay-Start neu, nicht nach außen weitergeben.
+- QR-Code/Token sind der Zugangsschlüssel im lokalen Netz:
+  pro Relay-Start neu, nicht nach außen weitergeben.
+  Notfall-Code nur im Relay-Fenster (Handy-Modus).
 - Vertraute Handys bleiben bis zum Widerruf in Panel 11
   vertraut. Das Relay speichert nur einen Hash, nie das Token.
 - Der Output schreibt weiterhin keinen Speicher und zeigt

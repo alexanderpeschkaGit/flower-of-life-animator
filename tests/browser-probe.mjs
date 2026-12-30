@@ -102,6 +102,14 @@ try {
     window.FOL_OUTPUT?.isConnected(), "Output sieht Steuerung");
   // Diagnose startet eingeklappt/inaktiv: kein Grid, keine
   // Vorschau, Deaktivieren-Button gesperrt.
+  await control.evaluate(() => {
+    const panel = document.querySelector(
+      "section.panel[aria-labelledby='h-output']");
+    if (panel?.classList.contains("collapsed"))
+      panel.querySelector(".panel-toggle")?.click();
+    panel?.scrollIntoView();
+  });
+  await sleep(300);
   const diag0 = await control.evaluate(() => ({
     state: window.FOL_OUTPUT?.diagState?.(),
     bodyHidden: document.getElementById("outputDiagBody")?.hidden,
@@ -113,6 +121,14 @@ try {
       "outputDiagOffBtn")?.disabled,
     grid: document.getElementById("outputGrid")?.textContent || "",
     imgHidden: document.getElementById("folPreviewImg")?.hidden,
+    previewBtnVisible: (() => {
+      const b = document.getElementById("outputPreviewBtn");
+      return !!b && b.getBoundingClientRect().height > 0 &&
+        !document.getElementById("outputDiagBody")
+          .contains(b);
+    })(),
+    topStatus: document.getElementById("handyTopStatus")
+      ?.textContent || "",
   }));
   assert.equal(diag0.state, "inactive");
   assert.equal(diag0.bodyHidden, true);
@@ -121,6 +137,9 @@ try {
   assert.equal(diag0.offDisabled, true);
   assert.equal(diag0.grid, "");
   assert.equal(diag0.imgHidden, true);
+  assert.equal(diag0.previewBtnVisible, true,
+    "Vorschau-Button ausserhalb/sichtbar ohne Diagnose");
+  assert.match(diag0.topStatus, /Handy nicht verbunden/);
   const outPreview0 = await output.evaluate(() =>
     window.FOL_OUTPUT.status().preview);
   assert.equal(outPreview0, false);
@@ -217,6 +236,54 @@ try {
   assert.deepEqual([lockNow.speed, lockNow.wave], [54, 121]);
   ok("Tempo-Sperre: Start 50/50, Preset/Wuerfel eingefroren, " +
      "manuell geht, entsperrt darf Preset, Re-Sperre friert ein");
+
+  // Wuerfel AO: kein Radio-Burst/Kick, waveSpeed 30..100
+  await control.evaluate(() => {
+    document.getElementById("speedLockBtn").click();
+    setTransitionLength(0);
+  });
+  await waitFor(output, () => SPEED_LOCK.locked === false &&
+    transitionLengthSec() === 0,
+    "Sperre offen + Uebergang 0 fuer Wuerfel-Test", 8000);
+  const diceWaves = [];
+  for (let i = 0; i < 12; i++) {
+    await output.evaluate(() => {
+      triggerAt = -1e9; grainTriggerAt = -1e9;
+      seedPulseAt = -1e9; bassWaveAt = -1e9;
+    });
+    await control.evaluate(() =>
+      FOL_CMD.dispatch({ type: "surprise" }));
+    await waitFor(output, () => !presetTransition,
+      "Wuerfel-Uebergang fertig", 8000);
+    await sleep(250);
+    const d = await output.evaluate(() => ({
+      wave: cw.waveSpeed, trig: triggerAt,
+      grainTrig: grainTriggerAt }));
+    assert.equal(d.trig, -1e9,
+      "Wuerfel ohne Radio-Trigger, Lauf " + i);
+    assert.equal(d.grainTrig, -1e9,
+      "Wuerfel ohne Kick/Partikel-Trigger, Lauf " + i);
+    assert.ok(d.wave >= 30 && d.wave <= 100,
+      "waveSpeed gewuerfelt 30..100: " + d.wave);
+    diceWaves.push(d.wave);
+  }
+  ok("Wuerfel AO: 12x kein Burst, Radiowellen-Tempo " +
+     Math.min(...diceWaves) + ".." + Math.max(...diceWaves) +
+     " (max 100)");
+  // Zustand fuer Folgetests wiederherstellen: red 54/121,
+  // gesperrt, Uebergang 0,5 s
+  await control.evaluate(() => {
+    setTransitionLength(50);
+    FOL_CMD.dispatch({ type: "preset.loadSlot", slot: 3 });
+  });
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().preset === "red" && !presetTransition &&
+    cw.speed === 54 && cw.waveSpeed === 121,
+    "red wiederhergestellt nach Wuerfel-Test", 10000);
+  await control.evaluate(() =>
+    document.getElementById("speedLockBtn").click());
+  await waitFor(output, () => SPEED_LOCK.locked === true,
+    "Sperre wieder zu nach Wuerfel-Test", 8000);
 
   // Preset laden (Slot 3 = red, Bundle)
   await control.evaluate(() =>
@@ -452,8 +519,9 @@ try {
   assert.equal(pv.cap, "");
   ok("Vorschau Vollaufloesung 1280x800, Modus-Wechsel + Aus");
 
-  // Einklappen pausiert (Wahl gemerkt), Ausklappen setzt fort,
-  // Deaktivieren stoppt Frames und klappt ein.
+  // Diagnose entkoppelt: Einklappen/Deaktivieren stoppt
+  // eine laufende Vorschau NICHT; nur der Vorschau-Button
+  // selbst schaltet sie aus.
   await control.evaluate(() =>
     document.getElementById("outputPreviewBtn").click());
   await waitFor(control, () => {
@@ -473,18 +541,18 @@ try {
   assert.equal(diag2.state, "paused");
   assert.equal(diag2.bodyHidden, true);
   assert.equal(diag2.stateText, "pausiert");
-  assert.equal(diag2.imgHidden, true);
+  assert.equal(diag2.imgHidden, false,
+    "Vorschau laeuft trotz eingeklappter Diagnose");
   assert.equal(diag2.mode, "small");
-  await waitFor(output, () =>
-    window.FOL_OUTPUT.status().preview === false,
-    "Output-Vorschau pausiert (keine Frames)", 10000);
+  await sleep(1600);
+  const outPrevPaused = await output.evaluate(() =>
+    window.FOL_OUTPUT.status().preview);
+  assert.equal(outPrevPaused, true,
+    "Output sendet weiter Frames bei Diagnose-Pause");
+  ok("Diagnose Einklappen pausiert nur Werte, Vorschau laeuft");
   await control.evaluate(() =>
     document.getElementById("outputDiagToggle").click());
-  await waitFor(control, () => {
-    const img = document.getElementById("folPreviewImg");
-    return img && !img.hidden && img.naturalWidth === 384;
-  }, "Vorschau nach Ausklappen fortgesetzt", 10000);
-  ok("Diagnose Einklappen pausiert, Ausklappen setzt Vorschau fort");
+  await sleep(400);
   await control.evaluate(() =>
     document.getElementById("outputDiagOffBtn").click());
   diag2 = await control.evaluate(() => ({
@@ -502,17 +570,21 @@ try {
   assert.equal(diag2.bodyHidden, true);
   assert.equal(diag2.stateText, "inaktiv");
   assert.equal(diag2.offDisabled, true);
-  assert.equal(diag2.imgHidden, true);
-  assert.equal(diag2.mode, "off");
+  assert.equal(diag2.imgHidden, false,
+    "Vorschau laeuft trotz deaktivierter Diagnose");
+  assert.equal(diag2.mode, "small");
   assert.equal(diag2.grid, "");
+  ok("Diagnose Deaktivieren laesst Vorschau an, eingeklappt/inaktiv");
+  await control.evaluate(() =>
+    document.getElementById("outputPreviewBtn").click());
   await waitFor(output, () =>
     window.FOL_OUTPUT.status().preview === false,
-    "Output-Vorschau deaktiviert", 10000);
-  await sleep(1600);
+    "Vorschau-Button schaltet Frames aus", 10000);
+  await sleep(800);
   const imgAfterOff = await control.evaluate(() =>
     document.getElementById("folPreviewImg")?.hidden);
   assert.equal(imgAfterOff, true);
-  ok("Diagnose Deaktivieren stoppt Frames, eingeklappt/inaktiv");
+  ok("Vorschau aus nur ueber Vorschau-Button");
 
   // Tastenbelegung im Hover-Tooltip (Stichprobe, nur
   // vorhandene Tasten, keine erfundenen).
@@ -886,8 +958,13 @@ try {
     setTransitionLength(50);
     FOL_CMD.dispatch({ type: "speedLock.set", locked: false });
     cw.speed = 90; cw.waveSpeed = 200;
-    FOL_CMD.dispatch({ type: "reset" });
   });
+  await waitFor(output, () =>
+    cw.speed === 90 && cw.waveSpeed === 200,
+    "Manuelle Tempi vor Reset im Output", 8000);
+  await sleep(600); // Parameter-Batch ausspuelen
+  await control.evaluate(() =>
+    FOL_CMD.dispatch({ type: "reset" }));
   try {
     await waitFor(output, () =>
       cw.speed === 50 && cw.waveSpeed === 50 &&

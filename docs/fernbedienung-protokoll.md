@@ -1,8 +1,9 @@
-# Flower of Life – Fernbedienungs-Protokoll (Phase 1)
+# Flower of Life – Fernbedienungs-Protokoll (Phase 1.1)
 
-Stand: 2026-12-30, lokale Arbeitskopie Phase 1 (Desktop +
-Handy + Relay). Noch nichts davon ist auf `main`/GitHub
-Pages veröffentlicht.
+Stand: 2026-12-30, Phase 1.1 (Desktop + Handy + Relay 1.1).
+Phase 1 ist auf Branch `remote-fernbedienung` und als
+`/remote/` veröffentlicht; Phase 1.1 wird vom Haupt-Agenten
+veröffentlicht (Paket enthält App + Relay passend).
 
 ## Rollen und Wahrheit
 
@@ -76,7 +77,15 @@ Doppelzustellung, wenn beide Wege tragen.
 - **Pairing-Info nur an Desktop:** `relay.hello` an die
   Desktop-Rolle enthält `pairing: {code, token, lan: [{ip, url,
   iface}], enabled}` mit `url = http://IP:port/?handy=1&token=…`.
-  Panel 11 zeigt daraus QR + Code. Token/Code gehen nie an
+  Panel 11 zeigt daraus nur QR-Code(s) + Adresse (keine
+  Code-Anzeige; Alexander 2026-12-30: QR ist der Weg).
+  Der 6-stellige Code bleibt technisch gültig als
+  Notfallweg: Er steht nur im Relay-Fenster (Handy-Modus
+  ohne Desktop) und wird in der Handy-Karte „Mit dem
+  Relay verbinden“ eingegeben, die nur bei Code-Bedarf
+  offen ist und bei Verbindung verschwindet; ein Code in
+  der Adresse (`?code=`) wird automatisch eingetragen.
+  Token/Code gehen nie an
   Handy oder Output. LAN-Kandidaten sind private IPv4s
   (10/8, 172.16/12, 192.168/16), virtuelle Adapter
   (vEthernet/Hyper-V/VMware/VirtualBox/Tailscale/WSL/Docker)
@@ -101,6 +110,35 @@ Doppelzustellung, wenn beide Wege tragen.
 - **Auth-Drosselung:** 10 fehlgeschlagene Handy-Auth-Versuche
   pro IP sperren die Handy-Auth dieser IP für 60 s (auch
   Loopback; Desktop/Output sind nicht betroffen).
+
+## Bedienung Phase 1.1 (UI, kein Protokollwechsel)
+
+- **Desktop:** Handy-Status immer oben in der Steuerung
+  („📱 Handy aktiv · zuletzt: …“ / „nicht verbunden“), nur
+  Steuerungs-Ansicht. Vorschau/Vollauflösung-Buttons direkt
+  sichtbar in Panel 11 über der Diagnose; Diagnose
+  einklappen/deaktivieren stoppt eine laufende Vorschau
+  nicht mehr (nur der Vorschau-Button selbst).
+- **Handy-Hauptstatus = Gesamtzustand:** grün „Verbunden“
+  nur bei Relay UND Output; gelb „Relay verbunden · Output
+  weg“ bei Relay ohne Output; rot bei Relay weg/Reconnect.
+  „Desktop weg“ bleibt eigener Hinweis (Handy-Modus).
+- **Handy-Vorschau-Fenster:** fest im Startbildschirm
+  (16:10), Toggle direkt am Fenster. Aus = Platzhalter,
+  keine `output.preview`-Frames (Batterie); ein = Frames
+  nur an dieses Handy; Seite versteckt pausiert das Abo.
+  Wischen auf dem Fenster (rechts nächstes, links
+  vorheriges Preset) geht immer, auch bei Vorschau aus,
+  ohne dass das Interface slidet (`touch-action:none`).
+  Wischen geht außerdem auf Statuszeile/Kartenflächen,
+  nicht auf Buttons/Reglern/Eingaben/Preset-Raster.
+- **Handy-„Mehr“:** jede Gruppe einklappbar, nur
+  Tempo-Sperre anfangs offen; „Bild“ einmal;
+  Overlay-Deckkraft (Kalibrier-Referenz, nur Desktop)
+  ist im Handy ausgeblendet, Kern-Definition unverändert.
+- **Würfel AO (alle Oberflächen):** kein
+  Radiowellen-Burst/Kick mehr, Radiowellen-Tempo wird
+  nur 30–100 gewürfelt; Tempo-Sperre unverändert.
 
 ## HTTP-Routen
 

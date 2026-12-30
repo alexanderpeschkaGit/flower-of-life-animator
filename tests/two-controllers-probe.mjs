@@ -44,6 +44,34 @@ async function waitFor(page, fn, what, timeout = 15000) {
     throw new Error("Timeout: " + what);
   }
 }
+/* Echte Touch-Emulation per CDP (kein synthetisches
+   Pointer-Event): touchStart/Move/End wie Finger. */
+async function touchSwipe(page, x1, y1, x2, y2) {
+  const cdp = await page.createCDPSession();
+  const pt = (x, y) => [{ x, y, id: 1, radiusX: 8,
+    radiusY: 8, force: 1 }];
+  await cdp.send("Input.dispatchTouchEvent",
+    { type: "touchStart", touchPoints: pt(x1, y1) });
+  for (let i = 1; i <= 5; i++) {
+    await cdp.send("Input.dispatchTouchEvent",
+      { type: "touchMove",
+        touchPoints: pt(x1 + (x2 - x1) * i / 5,
+          y1 + (y2 - y1) * i / 5) });
+    await sleep(30);
+  }
+  await cdp.send("Input.dispatchTouchEvent",
+    { type: "touchEnd", touchPoints: [] });
+  await cdp.detach().catch(() => {});
+}
+async function boxCenter(page, selector) {
+  return page.evaluate(sel => {
+    const e = document.querySelector(sel);
+    e.scrollIntoView({ block: "center" });
+    const r = e.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2,
+      w: r.width, h: r.height, top: r.top, left: r.left };
+  }, selector);
+}
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_BIN || "/opt/meta-chromium/chrome",
   headless: true,
@@ -83,17 +111,39 @@ try {
     window.FOL_OUTPUT?.isConnected() &&
     window.FOL_DESKTOP_REMOTE?.state().pairingCode === "123456",
     "Desktop verbunden + Pairing-Code");
+  await control.evaluate(() => {
+    const panel = document.querySelector(
+      "section.panel[aria-labelledby='h-output']");
+    if (panel?.classList.contains("collapsed"))
+      panel.querySelector(".panel-toggle")?.click();
+    panel?.scrollIntoView();
+  });
+  await sleep(300);
   const qr = await control.evaluate(() => ({
     box: !!document.getElementById("handyQrBox"),
     canvases: document.querySelectorAll(
       "#handyQrBox canvas").length,
-    code: document.getElementById("handyCode")?.textContent,
+    codeEl: !!document.getElementById("handyCode"),
     clients: document.getElementById("handyClients")?.textContent,
+    top: document.getElementById("handyTopStatus")?.textContent,
+    previewVisible: (() => {
+      const b = document.getElementById("outputPreviewBtn");
+      const f = document.getElementById("outputPreviewFullBtn");
+      const vis = e => !!e && e.getBoundingClientRect().height > 0 &&
+        getComputedStyle(e).display !== "none";
+      return vis(b) && vis(f) &&
+        document.getElementById("outputDiagBody").hidden;
+    })(),
   }));
   assert.equal(qr.box, true);
-  assert.match(qr.code, /123456/);
-  ok("Desktop: Pairing-Code + QR-Bereich + Geraeteliste (" +
-     "QR-Canvas: " + qr.canvases + ")");
+  assert.equal(qr.codeEl, false, "keine Code-Anzeige in Panel 11");
+  assert.match(qr.top, /Handy nicht verbunden/);
+  assert.equal(qr.previewVisible, true,
+    "Vorschau-Buttons ohne Diagnose sichtbar");
+  ok("Desktop: nur QR (kein Code), Handy-Status oben, " +
+     "Vorschau-Buttons direkt sichtbar (QR-Canvas: " +
+     qr.canvases + ")");
+  await control.screenshot({ path: shotDir + "/desktop-panel11.png" });
 
   // Handy (eigener Kontext, Hochformat)
   const phoneCtx = await browser.createBrowserContext();
@@ -122,6 +172,22 @@ try {
     "Token aus Adressleiste entfernt: " + urlAfter);
   ok("Handy Beitritt: Namen, Schloss 50/50, kein Rendern, " +
      "Storage leer, Token gestrippt");
+  const codeCardState = await phone.evaluate(() => {
+    const c = document.getElementById("handy-code");
+    return { hidden: c.hidden,
+      display: getComputedStyle(c).display,
+      frames: FOL_HANDY.state().previewFrames,
+      previewOpen: FOL_HANDY.state().previewOpen };
+  });
+  assert.equal(codeCardState.hidden, true);
+  assert.equal(codeCardState.display, "none",
+    "Code-Karte bei Verbindung eingeklappt/unsichtbar");
+  assert.equal(codeCardState.frames, 0,
+    "keine Vorschau-Frames in Bereitschaft");
+  assert.equal(codeCardState.previewOpen, false);
+  ok("Code-Karte verbunden unsichtbar, Vorschau Bereitschaft " +
+     "ohne Frames");
+  await phone.screenshot({ path: shotDir + "/handy-start.png" });
 
   // Kurze Uebergaenge fuer den Test
   await control.evaluate(() => {
@@ -150,6 +216,15 @@ try {
   assert.equal(hs.speed, 50); // gesperrt eingefroren
   ok("Handy-Preset -> Output+Desktop, Herkunft Handy, " +
      "Tempo gesperrt eingefroren");
+  await waitFor(control, () =>
+    /Handy aktiv/.test(document.getElementById(
+      "handyTopStatus")?.textContent || "") &&
+    /zuletzt:/.test(document.getElementById(
+      "handyTopStatus")?.textContent || ""),
+    "Handy-Status oben aktiv + letzter Befehl");
+  const topTxt = await control.evaluate(() =>
+    document.getElementById("handyTopStatus").textContent);
+  ok("Desktop-Status oben: " + topTxt);
 
   // Desktop Preset -> Handy
   await control.evaluate(() =>
@@ -272,27 +347,164 @@ try {
   ok("Aufbau/Abbau/Pause/AutoPlay Handy -> Output+Desktop" +
      " (Balken: " + barW + ")");
 
-  // Vorschau pro Geraet unabhaengig
+  // Vorschau-Fenster fest im Startbildschirm: aus =
+  // Platzhalter ohne Frames, Toggle an = Frames,
+  // Toggle aus = Frames stoppen, Wischen auf Fenster
+  // (echte Touch-Emulation) wechselt Presets ohne Slide.
+  const win0 = await phone.evaluate(() => {
+    const w = document.getElementById("handy-preview-window");
+    const r = w.getBoundingClientRect();
+    return { w: r.width, h: r.height,
+      ratio: r.width / r.height,
+      placeholder: !document.getElementById(
+        "handy-preview-placeholder").hidden,
+      imgHidden: document.getElementById(
+        "handy-preview-img").hidden,
+      touchAction: getComputedStyle(w).touchAction,
+      toggle: document.getElementById(
+        "handy-preview-toggle").textContent };
+  });
+  assert.ok(win0.w > 200 && Math.abs(win0.ratio - 1.6) < 0.05,
+    "Vorschau-Fenster sichtbar 16:10: " + JSON.stringify(win0));
+  assert.equal(win0.placeholder, true);
+  assert.equal(win0.imgHidden, true);
+  assert.equal(win0.touchAction, "none",
+    "Interface slidet nicht (touch-action none)");
+  assert.match(win0.toggle, /Vorschau ein/);
+  const frames0 = await phone.evaluate(() =>
+    FOL_HANDY.state().previewFrames);
+  await sleep(1600);
+  assert.equal(await phone.evaluate(() =>
+    FOL_HANDY.state().previewFrames), frames0,
+    "aus kommen keine Frames");
   await phone.evaluate(() =>
     document.getElementById("handy-preview-toggle").click());
   await waitFor(phone, () =>
     FOL_HANDY.state().previewOn &&
-    !document.getElementById("handy-preview-bg").hidden &&
+    FOL_HANDY.state().previewSubscribed &&
+    !document.getElementById("handy-preview-img").hidden &&
     document.getElementById("handy-preview-img").src
-      .startsWith("data:image"),
-    "Handy-Vorschau-Bild als Hintergrund", 10000);
+      .startsWith("data:image") &&
+    FOL_HANDY.state().previewFrames > 0,
+    "Vorschau-Fenster ein mit Frames", 10000);
   const deskPrev = await control.evaluate(() =>
     document.getElementById("folPreviewImg")?.hidden);
   assert.equal(deskPrev, true);
+  await phone.evaluate(() => {
+    document.getElementById("handy-root").scrollTo(0, 0); });
+  await sleep(250);
+  await phone.screenshot({ path: shotDir + "/handy-vorschau.png" });
   await phone.evaluate(() =>
     document.getElementById("handy-preview-toggle").click());
-  await waitFor(phone, () => !FOL_HANDY.state().previewOn,
-    "Handy-Vorschau aus");
-  ok("Vorschau Handy unabhaengig, Desktop unveraendert");
+  await waitFor(phone, () =>
+    !FOL_HANDY.state().previewOn &&
+    !FOL_HANDY.state().previewSubscribed &&
+    !document.getElementById(
+      "handy-preview-placeholder").hidden,
+    "Vorschau-Fenster aus, Platzhalter");
+  await sleep(600);
+  const framesClosed1 = await phone.evaluate(() =>
+    FOL_HANDY.state().previewFrames);
+  await sleep(1600);
+  assert.equal(await phone.evaluate(() =>
+    FOL_HANDY.state().previewFrames), framesClosed1,
+    "nach Aus keine weiteren Frames (Abo aus)");
+  // Echte Touch-Wischgesten auf dem Fenster (Vorschau AUS)
+  const slotWin = await phone.evaluate(() =>
+    FOL_HANDY.state().activeSlot);
+  let c = await boxCenter(phone, "#handy-preview-window");
+  await sleep(250);
+  const scroll0 = await phone.evaluate(() => {
+    const r = document.getElementById("handy-root");
+    return [r.scrollLeft, r.scrollTop]; });
+  await touchSwipe(phone, c.x - 110, c.y, c.x + 110, c.y + 4);
+  await waitFor(phone, () =>
+    FOL_HANDY.state().activeSlot !== null &&
+    FOL_HANDY.state().activePreset !== undefined,
+    "Touch rechts auf Fenster: Preset wechselt", 10000);
+  await phone.waitForFunction(v =>
+    FOL_HANDY.state().activeSlot !== v,
+    { timeout: 10000, polling: 150 }, slotWin);
+  const scroll1 = await phone.evaluate(() => {
+    const r = document.getElementById("handy-root");
+    return [r.scrollLeft, r.scrollTop]; });
+  assert.deepEqual(scroll1, scroll0,
+    "Seite scrollt/slidet nicht beim Fenster-Wischen");
+  const feedback = await phone.evaluate(() =>
+    document.getElementById("handy-message").textContent);
+  assert.match(feedback, /Nächstes Preset/);
+  c = await boxCenter(phone, "#handy-preview-window");
+  await touchSwipe(phone, c.x + 110, c.y, c.x - 110, c.y + 4);
+  await phone.waitForFunction(v =>
+    FOL_HANDY.state().activeSlot === v,
+    { timeout: 10000, polling: 150 }, slotWin);
+  // Touch-Wischen auf Kartenflaeche (Preset-Hinweis)
+  c = await boxCenter(phone, "#handy-preset-hint");
+  await touchSwipe(phone, c.x - 110, c.y, c.x + 110, c.y + 3);
+  await phone.waitForFunction(v =>
+    FOL_HANDY.state().activeSlot !== v,
+    { timeout: 10000, polling: 150 }, slotWin);
+  c = await boxCenter(phone, "#handy-preset-hint");
+  await touchSwipe(phone, c.x + 110, c.y, c.x - 110, c.y + 3);
+  await phone.waitForFunction(v =>
+    FOL_HANDY.state().activeSlot === v,
+    { timeout: 10000, polling: 150 }, slotWin);
+  ok("Vorschau-Fenster: Platzhalter ohne Frames, Toggle " +
+     "an/aus mit Frames-Stopp, Touch-Wischen Fenster+" +
+     "Karte wechselt Preset ohne Slide, Feedback sichtbar");
+
+  // Mehr-Gruppen einklappbar, Standardzustaende, kein Overlay
+  await phone.evaluate(() =>
+    document.getElementById("handy-more").click());
+  await sleep(300);
+  const mehr = await phone.evaluate(() => {
+    const secs = [...document.querySelectorAll(
+      ".handy-section")].map(sec => ({
+        title: sec.querySelector(".handy-section-name")
+          ?.textContent,
+        open: sec.querySelector(".handy-section-head")
+          ?.getAttribute("aria-expanded") === "true",
+        bodyHidden: sec.querySelector(".handy-section-body")
+          ?.hidden,
+      }));
+    return { secs,
+      overlay: document.getElementById(
+        "handy-mehr-param-cw-overlayOpacity") !== null ||
+        /Overlay-Deckkraft/.test(
+          document.getElementById("handy-more-sheet")
+            .textContent),
+      bildCount: secs.filter(x => x.title === "Bild").length };
+  });
+  const titles = mehr.secs.map(x => x.title);
+  for (const t of ["Tempo-Sperre", "Bild", "Farben",
+      "Partikel", "Radiowellen", "Bewegung", "Audio-Trigger",
+      "Fernbedienungs-Presets", "Info / Bedienung"])
+    assert.ok(titles.includes(t), "Mehr-Gruppe fehlt: " + t);
+  assert.equal(mehr.bildCount, 1, "Bild nur einmal");
+  assert.equal(mehr.overlay, false, "kein Overlay im Handy-Mehr");
+  assert.equal(mehr.secs.find(x => x.title === "Tempo-Sperre").open,
+    true, "Tempo-Sperre standardmaessig offen");
+  assert.ok(mehr.secs.filter(x => x.title !== "Tempo-Sperre")
+    .every(x => !x.open && x.bodyHidden),
+    "alle anderen Gruppen standardmaessig zu");
+  await phone.screenshot({ path: shotDir + "/handy-mehr.png" });
+  await phone.evaluate(() =>
+    document.getElementById("handy-section-partikel").click());
+  await sleep(250);
+  const partikelOpen = await phone.evaluate(() =>
+    document.getElementById("handy-section-partikel")
+      .getAttribute("aria-expanded") === "true" &&
+    !!document.getElementById("handy-mehr-param-cw-grain"));
+  assert.equal(partikelOpen, true, "Partikel-Gruppe oeffnet");
+  await phone.evaluate(() =>
+    document.getElementById("handy-more-close").click());
+  ok("Mehr-Gruppen einklappbar (" + titles.join(", ") +
+     "), Bild einmal, kein Overlay");
 
   // Speichern vom Handy ueber Desktop
   await phone.evaluate(() => {
     document.getElementById("handy-more").click();
+    document.getElementById("handy-section-speichern").click();
     document.getElementById("handy-save-name").value =
       "Probe Handy";
     document.getElementById("handy-save").click();
@@ -305,12 +517,14 @@ try {
       document.getElementById("handy-save-msg")?.textContent || ""),
     "saveResult am Handy", 10000);
   // Gleicher Name ohne Bestaetigung -> exists/Bestaetigung
+  await waitFor(phone, () =>
+    !document.getElementById("handy-save").disabled,
+    "Speichern wieder bereit", 10000);
   await phone.evaluate(() =>
     document.getElementById("handy-save").click());
-  await sleep(1200);
-  const confirmVisible = await phone.evaluate(() =>
-    !document.getElementById("handy-save-confirm").hidden);
-  assert.equal(confirmVisible, true);
+  await waitFor(phone, () =>
+    !document.getElementById("handy-save-confirm").hidden,
+    "Ueberschreiben-Bestaetigung sichtbar", 10000);
   await phone.evaluate(() =>
     document.getElementById("handy-confirm-yes").click());
   await sleep(1200);
@@ -331,6 +545,8 @@ try {
     "Fernbedienungs-Preset am Handy gelistet", 10000);
   await phone.evaluate(() => {
     document.getElementById("handy-more").click();
+    document.getElementById(
+      "handy-section-fernbedienungs-presets").click();
     const btns = [...document.querySelectorAll(
       "#handy-remote-presets button")];
     const b = btns.find(x => /Probe RP|Laden/.test(x.textContent));
@@ -452,34 +668,21 @@ try {
   ok("Handy-Modus: Cache-Namen + Slot laden ohne Desktop");
 
   // Wischen rechts = naechstes, links = vorheriges
+  // (echte Touch-Emulation auf der Statuszeile)
   const slotBefore = await phone.evaluate(() =>
     FOL_HANDY.state().activeSlot);
-  await phone.evaluate(() => {
-    const el = document.getElementById("handy-status");
-    const opts = { bubbles: true, pointerId: 7,
-      pointerType: "touch" };
-    el.dispatchEvent(new PointerEvent("pointerdown",
-      { ...opts, clientX: 60, clientY: 40 }));
-    el.dispatchEvent(new PointerEvent("pointerup",
-      { ...opts, clientX: 180, clientY: 46 }));
-  });
+  let sc = await boxCenter(phone, "#handy-status");
+  await touchSwipe(phone, 60, sc.y, 300, sc.y + 5);
   await waitFor(phone, () =>
     FOL_HANDY.state().activeSlot !== null &&
     FOL_HANDY.state().activePreset !== "red",
-    "Wischen rechts = naechstes Preset", 10000);
-  await phone.evaluate(() => {
-    const el = document.getElementById("handy-status");
-    const opts = { bubbles: true, pointerId: 8,
-      pointerType: "touch" };
-    el.dispatchEvent(new PointerEvent("pointerdown",
-      { ...opts, clientX: 220, clientY: 40 }));
-    el.dispatchEvent(new PointerEvent("pointerup",
-      { ...opts, clientX: 90, clientY: 44 }));
-  });
+    "Touch-Wischen rechts = naechstes Preset", 10000);
+  sc = await boxCenter(phone, "#handy-status");
+  await touchSwipe(phone, 320, sc.y, 70, sc.y + 4);
   await phone.waitForFunction(
     v => FOL_HANDY.state().activeSlot === v,
     { timeout: 10000, polling: 150 }, slotBefore);
-  ok("Wischen rechts/links wie in allen Apps");
+  ok("Touch-Wischen rechts/links wie in allen Apps");
 
   // Kaputte Parameter + Uebergangszeit-Grenzen
   const spBefore = await output.evaluate(() => cw.speed);
@@ -506,6 +709,49 @@ try {
   await phone.evaluate(() => FOL_HANDY.send(
     { type: "transition.length", value: 50 }));
   ok("Kaputte/Extreme Parameter geklemmt, Zeit 0 und 20 s");
+
+  // Status-Semantik: Output weg = gelb "Relay verbunden
+  // · Output weg", nicht gruen; Output zurueck = gruen.
+  await output.close();
+  await waitFor(phone, () =>
+    FOL_HANDY.state().connected &&
+    FOL_HANDY.state().outputPresent === false,
+    "Handy sieht Output weg, Relay da", 15000);
+  const stAmber = await phone.evaluate(() => ({
+    chip: document.getElementById("handy-conn-chip")
+      ?.textContent,
+    chipCls: document.getElementById("handy-conn-chip")
+      ?.className,
+    dotCls: document.getElementById("handy-conn-dot")
+      ?.className,
+    banner: document.getElementById("handy-banner")
+      ?.textContent,
+  }));
+  assert.match(stAmber.chip, /Relay verbunden · Output weg/);
+  assert.match(stAmber.chipCls, /amber/);
+  assert.match(stAmber.dotCls, /wait/);
+  assert.doesNotMatch(stAmber.dotCls, /\bon\b/);
+  assert.match(stAmber.banner,
+    /Relay verbunden, aber Output weg/);
+  await phone.screenshot(
+    { path: shotDir + "/handy-output-weg.png" });
+  output = await outCtx.newPage();
+  await output.setViewport({ width: 1280, height: 800 });
+  await output.goto(BASE +
+    "/?output=1&relay=1&w=1280&h=800&alpha=1&bg=none&graceSec=3");
+  await waitFor(phone, () =>
+    FOL_HANDY.state().outputPresent === true,
+    "Output zurueck am Handy", 15000);
+  const stGreen = await phone.evaluate(() => ({
+    chip: document.getElementById("handy-conn-chip")
+      ?.textContent,
+    dotCls: document.getElementById("handy-conn-dot")
+      ?.className,
+  }));
+  assert.match(stGreen.chip, /^Verbunden/);
+  assert.match(stGreen.dotCls, /\bon\b/);
+  ok("Status-Semantik: Output weg gelb ehrlich, " +
+     "Output zurueck wieder gruen Verbunden");
 
   // Layout 360px + Querformat: nichts abgeschnitten
   await phone.setViewport({ width: 360, height: 800,
@@ -534,18 +780,35 @@ try {
   await waitFor(bad, () =>
     window.FOL_HANDY?.state().needCode === true,
     "Falscher Code -> Eingabe/Stopp", 20000);
-  ok("Falscher Code: Stopp + Code-Eingabe, kein Endlos-Loop");
+  const badCard = await bad.evaluate(() => ({
+    display: getComputedStyle(
+      document.getElementById("handy-code")).display,
+    value: document.getElementById("handy-code-input").value,
+  }));
+  assert.notEqual(badCard.display, "none",
+    "Code-Karte bei Code-Bedarf sichtbar");
+  assert.equal(badCard.value, "000000",
+    "Code aus Adresse vorausgefuellt");
+  ok("Falscher Code: Stopp + Karte sichtbar, Code " +
+     "vorausgefuellt, kein Endlos-Loop");
 
   // Oeffentliche Route: kein Remote-/Handy-Code
   const pubCtx = await browser.createBrowserContext();
   const pub = await pubCtx.newPage();
   await pub.setViewport({ width: 1280, height: 800 });
-  await pub.goto(BASE + "/");
+  await pub.goto(BASE + "/s/"); // oeffentliche Route
   await sleep(2500);
   const loaded = await pub.evaluate(() =>
     document.documentElement.getAttribute("data-fol-loaded"));
   assert.ok(!/handy|output/.test(loaded || ""),
     "public loaded=" + loaded);
+  const pubRemote = await pub.evaluate(() => ({
+    top: !!document.getElementById("handyTopStatus"),
+    preview: !!document.getElementById("outputPreviewBtn"),
+    panel: !!document.getElementById("handyBox"),
+  }));
+  assert.deepEqual(pubRemote,
+    { top: false, preview: false, panel: false });
   ok("Oeffentliche Route laedt keinen Handy-/Output-Code: " +
      loaded);
 
