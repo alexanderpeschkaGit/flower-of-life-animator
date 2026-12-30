@@ -62,6 +62,7 @@ und Output/Fernbedienung denselben Kern benutzen.
 | `/fol/ping` | Heartbeat (500 ms) | Steuerung → Output |
 | `/fol/bye` | Trennung | beide |
 | `/fol/preset/transition` | Preset-Übergang mit Zieldaten | Steuerung → Output |
+| `/fol/preset/step` | Preset weiter/zurück (Pfeilbuttons) |
 | `/fol/preset/loadSlot` | Slot 1–10 laden | Steuerung → Output |
 | `/fol/preset/bundle` | Preset-Bibliothek als JSON (nur Arbeitsspeicher im Output) | Desktop → Output |
 | `/fol/preset/saveRequest` | Phase 2: Handy bittet Desktop zu speichern (vorbereitet, noch nicht gebaut) | Handy → Desktop |
@@ -76,6 +77,8 @@ und Output/Fernbedienung denselben Kern benutzen.
 | `/fol/state/status` | Output-Status (Preset, Aufbau, AutoPlay, fps, Herkunft, geändert) | Output → Steuerungen |
 | `/fol/state/request` | Steuerung fordert echten Output-Zustand an (Reconnect) | Steuerung → Output |
 | `/fol/state/report` | Output meldet echten Zustand nach eigenem Wechsel | Output → Steuerungen |
+| `/fol/remotePreset/apply` | Fernbedienungs-Preset (alle Einstellungen) weich laden | Steuerung → Output |
+| `/fol/pause/toggle` | Pause umschalten (pausiert auch AutoPlay) | Steuerung → Output |
 | `/fol/output/preview` | Vorschau an/aus (Output schickt kleine Live-Bilder) | Steuerung → Output |
 | `/fol/output/previewFrame` | Vorschau-Bild (JPEG, droppable) | Output → Steuerungen |
 | `/fol/output/config` | Auflösung/Darstellung (1280×800, Schwarz/Add oder Alpha) | Desktop → Output |

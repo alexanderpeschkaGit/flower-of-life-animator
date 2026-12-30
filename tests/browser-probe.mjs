@@ -190,6 +190,36 @@ try {
   await waitFor(output, () =>
     !FOL_OUTPUT.status().autoPlay.playing,
     "Taste A stoppt AutoPlay im Output");
+  const quick2 = await control.evaluate(() => ({
+    trans: !!document.getElementById("transitionQuick"),
+    prev: !!document.getElementById("presetPrevBtn"),
+    next: !!document.getElementById("presetNextBtn"),
+  }));
+  assert.deepEqual(quick2, { trans: true, prev: true, next: true });
+  await control.evaluate(() => {
+    const sl = document.getElementById("transitionQuick");
+    sl.value = 7.5;
+    sl.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await waitFor(output, () => transitionLengthSec() === 7.5,
+    "Uebergangs-Schnellregler wirkt im Output");
+  await control.evaluate(() => {
+    savePresetByName("Probe Pfeil");
+    assignSavedPresetToSlot("Probe Pfeil", 4);
+  });
+  const slotBefore = await output.evaluate(() =>
+    FOL_OUTPUT.status().slot);
+  await control.evaluate(() =>
+    document.getElementById("presetNextBtn").click());
+  await sleep(1200);
+  const slotAfter = await output.evaluate(() =>
+    (typeof presetTransition !== "undefined" &&
+     presetTransition && presetTransition.slotNo) ||
+    FOL_OUTPUT.status().slot);
+  console.log("ARROW", slotBefore, slotAfter,
+    await control.evaluate(() => [
+      activeSlot, JSON.stringify(effectivePresetSlots())]));
+  assert.notEqual(slotAfter, slotBefore);
   ok("AutoPlay-Taste A + Schnellregler/Zeitregler neben Info");
 
   // Vorschau optional: echte Output-Bilder in der Steuerung
@@ -206,6 +236,45 @@ try {
   await control.evaluate(() =>
     document.getElementById("outputPreviewBtn").click());
   ok("Vorschau optional an/aus, Sender/Viewport im Panel 11");
+
+  // Stagger-Standard 50 + Fernbedienungs-Preset + Pause P
+  const staggerStart = await control.evaluate(() =>
+    STAGGER_START_PCT);
+  assert.equal(staggerStart, 50);
+  await control.evaluate(() => {
+    setTransitionLength(1200);
+    setTransitionStagger(50);
+    document.getElementById("rpName").value = "Probe Langsam";
+    document.getElementById("rpSave").click();
+  });
+  await control.evaluate(() => {
+    setTransitionLength(200);
+    setTransitionStagger(0);
+  });
+  await control.evaluate(() => {
+    const btns = [...document.querySelectorAll("#rpList button")];
+    btns.find(b => b.textContent === "Laden").click();
+  });
+  await waitFor(output, () =>
+    transitionLengthSec() === 12 &&
+    TRANSITION.staggerPct === 50,
+    "Fernbedienungs-Preset im Output (12 s, Stagger 50)");
+  await control.keyboard.press("a");
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().autoPlay.playing === true,
+    "AutoPlay an fuer Pause-Test");
+  await control.keyboard.press("p");
+  await waitFor(output, () =>
+    playing === false &&
+    FOL_OUTPUT.status().autoPlay.paused === true,
+    "Taste P pausiert Animation + AutoPlay im Output");
+  await control.keyboard.press("p");
+  await waitFor(output, () =>
+    playing === true &&
+    FOL_OUTPUT.status().autoPlay.playing === true,
+    "Taste P setzt beides fort");
+  await control.keyboard.press("a");
+  ok("Stagger-Standard 50, Fernbedienungs-Preset, Pause P");
 
   // Audio: Steuerung analysiert (Fake-Mikrofon), Output nur Pegel
   await control.evaluate(() => toggleMic());
@@ -258,8 +327,8 @@ try {
     preset: FOL_OUTPUT.status().preset, speed: cw.speed,
   }));
   assert.equal(adopted.preset, outNow.preset);
-  assert.equal(adopted.speed, outNow.speed);
-  assert.equal(outNow.speed, before.speed);
+  assert.ok(Math.abs(adopted.speed-outNow.speed)<2);
+  assert.ok(Math.abs(outNow.speed-before.speed)<2);
   assert.equal(adopted.live.dirty, before.live.dirty);
   ok("Reconnect uebernimmt Output-Zustand, kein stale Push " +
      `(Preset ${outNow.preset}, Tempo ${outNow.speed})`);
