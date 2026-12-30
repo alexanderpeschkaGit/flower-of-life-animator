@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os/exec"
 	"strconv"
@@ -17,12 +18,20 @@ func prepareChild(cmd *exec.Cmd) {}
 // Relay gestarteten SpoutBrowser-Childs (eigene PID mit
 // /T = Baum). Niemals pauschal nach Prozessname: fremde
 // Chrome-/SpoutBrowser-Fenster und Resolume bleiben offen.
+// Test 2: taskkill mit 4-s-Timeout — vorher konnte ein
+// haengendes taskkill den ganzen „Alles schließen“-
+// Ablauf blockieren (Relay-Fenster blieb offen). Bei
+// Timeout/Fehler direkter Kill als Rueckfall; der
+// Shutdown-Watchdog in main.go ist die letzte Sicherung.
 func killChildTree(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}
 	pid := cmd.Process.Pid
-	kill := exec.Command("taskkill", "/PID",
+	ctx, cancel := context.WithTimeout(
+		context.Background(), 4*time.Second)
+	defer cancel()
+	kill := exec.CommandContext(ctx, "taskkill", "/PID",
 		strconv.Itoa(pid), "/T", "/F")
 	if out, err := kill.CombinedOutput(); err != nil {
 		fmt.Printf("SpoutBrowser-Child (PID %d) per taskkill nicht beendet (%v, %s) – direkter Kill als Rückfall.\n",

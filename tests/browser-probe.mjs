@@ -766,7 +766,8 @@ try {
     FOL_CMD.dispatch({ type: "build" }));
   await waitFor(output, () => buildProgress >= 0.99,
     "Aufbau 0,5 s fertig", 8000);
-  // Oberer Regler 12 s: alle anderen Regler synchron,
+  // Oberer Regler 12 s (Test 3: nur noch oben + Vollbild,
+  // Panel-Duplikate weg): Vollbild synchron,
   // Pfeil + Art Fliegen + AutoPlay exakt 12000 ms.
   const sync12 = await control.evaluate(() => {
     const t = document.getElementById("transitionQuick");
@@ -778,14 +779,14 @@ try {
       panel: document.getElementById("cwBuildDuration")?.value,
       panel2: document.getElementById(
         "cwPresetTransition")?.value,
-      fs: document.getElementById("fsBuildDuration")?.value,
+      fs: document.getElementById("fsPresetTransition")?.value,
       out: document.getElementById(
         "transitionQuickOut")?.textContent,
     };
   });
   assert.equal(sync12.len, 12);
-  assert.equal(sync12.panel, "1200");
-  assert.equal(sync12.panel2, "1200");
+  assert.equal(sync12.panel, undefined);
+  assert.equal(sync12.panel2, undefined);
   assert.equal(sync12.fs, "1200");
   assert.equal(sync12.out, "12,0 s");
   await control.evaluate(() =>

@@ -68,7 +68,7 @@ import (
 //go:embed app/index.html
 var embeddedApp []byte
 
-const relayVersion = "Phase 1.2 lokal · Relay 1.2 · 2026-12-30"
+const relayVersion = "Phase 1.2 lokal · Relay 1.2 · FPS-Optimierung Test 2 (Preset-Klick, Alles schließen, SpoutBrowser-Button, ohne Always-on-top) · 2026-12-30"
 const maxMessageBytes = 4 << 20 // Preset-Bundle + Snapshot passen locker
 const maxCacheBytes = 8 << 20   // Zwischenspeicher-Deckel gegen Missbrauch
 const maxTrustedDevices = 32
@@ -120,6 +120,8 @@ var cmdAddresses = map[string]string{
 	"trust.revokeAll":     "/fol/relay/trust/revokeAll",
 	"phone.disconnectAll": "/fol/relay/phone/disconnectAll",
 	"relay.shutdown":      "/fol/relay/shutdown",
+	"spout.open":          "/fol/relay/spout/open",
+	"audioMaster.set":     "/fol/audio/master",
 }
 
 var kindAddresses = map[string]string{
@@ -315,6 +317,7 @@ type client struct {
 	replaced    atomic.Bool // durch neuere Verbindung ersetzt: kein peerGone
 
 	// Nur vom eigenen Lese-Goroutine benutzt (Flood/Invalid):
+	lastHelloAt     time.Time // Test 2: Hello-Schleife kappen
 	invalidStrikes  int
 	bucketTokens    float64
 	bucketLast      time.Time
@@ -412,8 +415,16 @@ type relay struct {
 	// gesetzt, bevor Serve startet.
 	childMu      sync.Mutex
 	spoutCmd     *exec.Cmd
+	spoutExited  atomic.Bool
 	httpSrv      *http.Server
 	shutdownOnce sync.Once
+
+	// Test 2 „SpoutBrowser-Output öffnen“: Startparameter
+	// des Relays, damit der Button denselben SpoutBrowser
+	// (Flags/Praesentation/Fenstergroesse) neu starten kann.
+	launchExeDir       string
+	launchPresentation string
+	launchSpoutPath    string
 }
 
 func (r *relay) cachePath() string {
@@ -931,6 +942,14 @@ func (r *relay) handleRelayCmd(from *client, msg map[string]interface{}) {
 		reply["disconnectedPhones"] = disconnected
 		from.enqueue(marshalMsg(reply), false)
 		fmt.Printf("%d Handy(s) getrennt (Desktop-Befehl).\n", disconnected)
+	case "spout.open":
+		// Test 2 „SpoutBrowser-Output öffnen“: nur die
+		// Loopback-Desktop-Rolle erreicht diesen Zweig
+		// (Handy/Output fallen oben in droppedInvalid).
+		// Startet den eigenen SpoutBrowser neu, wenn er
+		// geschlossen wurde; Doppelstart wird ehrlich
+		// abgelehnt (kein zweiter Sender).
+		r.openSpout(from)
 	case "relay.shutdown":
 		// „⏻ Alles schließen“ (Phase 1.2): nur die
 		// Loopback-Desktop-Rolle erreicht diesen Zweig
@@ -956,6 +975,15 @@ func (r *relay) handleRelayCmd(from *client, msg map[string]interface{}) {
 func (r *relay) shutdownAll() {
 	r.shutdownOnce.Do(func() {
 		fmt.Println("Alles schließen (Desktop-Befehl): Relay, Output und Steuerung werden beendet. Resolume bleibt offen.")
+		// Test 2: Notausgang. Haengt irgendetwas (taskkill,
+		// Verbindung, Listener), endet der Prozess nach
+		// 6 s trotzdem mit Code 0 — das Relay-Fenster geht
+		// nachweislich zu (Start-Bat pausiert nur noch bei
+		// Fehler). Resolume bleibt auch dann offen.
+		time.AfterFunc(6*time.Second, func() {
+			fmt.Println("Alles schließen: Notausgang nach 6 s — Relay endet jetzt.")
+			os.Exit(0)
+		})
 		msg := r.relayEvent("relay.shutdown")
 		msg["address"] = "/fol/relay/shutdown"
 		msg["reason"] = "desktop"
@@ -1130,8 +1158,18 @@ func (r *relay) handleMessage(from *client, raw []byte) bool {
 	// (wieder)verbindende Steuerung den Stand kennt, noch
 	// bevor der Output selbst antwortet. Das Hello geht
 	// trotzdem geroutet an den Output (Zustand anfordern).
+	// Test 2: pro Verbindung hoechstens 1 relay.hello/s.
+	// Vorher antwortete der Output auf relay.hello mit
+	// hello und das Relay darauf wieder mit relay.hello —
+	// Endlosschleife (~24/s) mit State-Report pro Runde,
+	// die in der Steuerung die Preset-Liste staendig neu
+	// aufbaute und Klicks schluckte (Preset-Klick-Bug).
 	if kind == "hello" {
-		from.enqueue(marshalMsg(r.helloFor(from)), false)
+		now := time.Now()
+		if now.Sub(from.lastHelloAt) >= time.Second {
+			from.lastHelloAt = now
+			from.enqueue(marshalMsg(r.helloFor(from)), false)
+		}
 	}
 	return false
 }
@@ -1758,15 +1796,119 @@ func findChrome() string {
 	return ""
 }
 
-// launch startet Output (immer) und, falls withControl,
-// die Desktop-Steuerung in Chrome. Handy-Modus: nur Output,
-// kein Chrome-Fenster (Pairing-Code steht im Statusfenster).
-func (r *relay) launch(exeDir string, port int, presentation, spoutPath, chromePath string, localControl, withControl bool) {
+// startSpout startet den eigenen SpoutBrowser-Output
+// (1280x800, Praesentation wie beim Relay-Start) und
+// merkt ihn als eigenen Child: Nur dieser darf bei
+// „Alles schließen“ beendet werden, und „SpoutBrowser-
+// Output öffnen“ erkennt daran den Doppelstart.
+// Rueckgabe true = Prozess gestartet.
+func (r *relay) startSpout(exeDir string, port int, presentation, spoutPath string) bool {
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	outputURL := base + "/?output=1&relay=1&w=1280&h=800"
 	if presentation == "alpha" {
 		outputURL += "&alpha=1&bg=none"
 	}
+	if spoutPath == "" {
+		spoutPath = filepath.Join(exeDir, "SpoutBrowser.exe")
+	}
+	if _, err := os.Stat(spoutPath); err != nil {
+		fmt.Println("SpoutBrowser.exe nicht gefunden neben dem Relay:", spoutPath)
+		fmt.Println("Output-URL von Hand in SpoutBrowser laden:", outputURL)
+		return false
+	}
+	// Bewiesene Flags der Startdatei
+	// start-spoutbrowser-flower-steuerung-1zu1-ohne-leiste.bat.
+	// Wichtig (2026-12-30, Sender war 2002x1730): Die Flags
+	// allein setzen keine Fenstergröße — exakt 1280x800 war
+	// früher das aus Panel 11 geöffnete Output-Fenster.
+	// Das Relay setzt das Hauptfenster darum selbst exakt
+	// auf 1280x800 Client-Bereich (fitSpoutWindow).
+	// Test 2: KEIN --always-on-top mehr (Alexander muss
+	// das Fenster verdecken koennen, kein dritter
+	// Bildschirm). Die vier Anti-Verdeckungs-Flags
+	// bleiben; verdeckt gemessen 34 fps (Handstart),
+	// der Output-Watchdog in der App soll das auf ~60
+	// heben — Geraete-Beweis steht aus, Test 1 mit
+	// --always-on-top bleibt A/B-Rueckfall.
+	cmd := exec.Command(spoutPath,
+		"--transparent-painting-enabled",
+		"--off-screen-frame-rate=60",
+		"--multi-threaded-message-loop",
+		"--force-device-scale-factor=1",
+		"--hide-controls",
+		"--disable-features=CalculateNativeWinOcclusion",
+		"--disable-backgrounding-occluded-windows",
+		"--disable-renderer-backgrounding",
+		"--disable-background-timer-throttling",
+		"--cache-path=cache-flower-of-life",
+		"--url="+outputURL)
+	cmd.Dir = filepath.Dir(spoutPath)
+	prepareChild(cmd)
+	if err := cmd.Start(); err != nil {
+		fmt.Println("SpoutBrowser-Start fehlgeschlagen:", err)
+		return false
+	}
+	fmt.Println("SpoutBrowser-Output gestartet, Fenster wird auf exakt 1280x800 gesetzt (nicht bedienen).")
+	r.childMu.Lock()
+	r.spoutCmd = cmd
+	r.childMu.Unlock()
+	r.spoutExited.Store(false)
+	go func() {
+		_ = cmd.Wait()
+		r.spoutExited.Store(true)
+		fmt.Println("SpoutBrowser-Output beendet (Fenster geschlossen?). Neu öffnen: Button „SpoutBrowser-Output öffnen“ in Panel 11 der Steuerung.")
+	}()
+	go fitSpoutWindow(cmd.Process.Pid, 1280, 800)
+	return true
+}
+
+// spoutRunning: eigener SpoutBrowser-Prozess laeuft noch
+// oder ein Output ist verbunden (auch fremd gestartet) —
+// dann kein zweiter Sender.
+func (r *relay) spoutRunning() (bool, string) {
+	for _, c := range r.snapshotClients() {
+		if c.role == "output" {
+			return true, "Output ist bereits verbunden"
+		}
+	}
+	r.childMu.Lock()
+	cmd := r.spoutCmd
+	r.childMu.Unlock()
+	if cmd != nil && cmd.Process != nil && !r.spoutExited.Load() {
+		return true, "SpoutBrowser läuft bereits"
+	}
+	return false, ""
+}
+
+// openSpout (Test 2, nur Loopback-Desktop): startet den
+// SpoutBrowser neu, wenn er geschlossen wurde. Antwort
+// relay.spout nur an den Desktop, ehrlich ok/Fehler.
+func (r *relay) openSpout(from *client) {
+	reply := r.relayEvent("relay.spout")
+	reply["address"] = "/fol/relay/spout/open"
+	if running, why := r.spoutRunning(); running {
+		reply["ok"] = false
+		reply["error"] = why + " — kein zweiter Sender gestartet."
+		fmt.Println("SpoutBrowser-Öffnen abgelehnt:", why)
+		from.enqueue(marshalMsg(reply), false)
+		return
+	}
+	if r.startSpout(r.launchExeDir, r.port,
+		r.launchPresentation, r.launchSpoutPath) {
+		reply["ok"] = true
+		fmt.Println("SpoutBrowser per Desktop-Button neu gestartet.")
+	} else {
+		reply["ok"] = false
+		reply["error"] = "SpoutBrowser.exe nicht gefunden oder Start fehlgeschlagen (siehe Relay-Fenster)."
+	}
+	from.enqueue(marshalMsg(reply), false)
+}
+
+// launch startet Output (immer) und, falls withControl,
+// die Desktop-Steuerung in Chrome. Handy-Modus: nur Output,
+// kein Chrome-Fenster (Pairing-Code steht im Statusfenster).
+func (r *relay) launch(exeDir string, port int, presentation, spoutPath, chromePath string, localControl, withControl bool) {
+	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	// Steuerung standardmäßig von der Veröffentlichungs-
 	// adresse /remote/ (gleiche Herkunft wie Pages, eigene
 	// Presets da, Updates ohne Download). Output bleibt
@@ -1777,43 +1919,7 @@ func (r *relay) launch(exeDir string, port int, presentation, spoutPath, chromeP
 	if localControl {
 		controlURL = base + "/?steuerung=1&relay=1"
 	}
-
-	if spoutPath == "" {
-		spoutPath = filepath.Join(exeDir, "SpoutBrowser.exe")
-	}
-	if _, err := os.Stat(spoutPath); err == nil {
-		// Bewiesene Flags der Startdatei
-		// start-spoutbrowser-flower-steuerung-1zu1-ohne-leiste.bat.
-		// Wichtig (2026-12-30, Sender war 2002x1730): Die Flags
-		// allein setzen keine Fenstergröße — exakt 1280x800 war
-		// früher das aus Panel 11 geöffnete Output-Fenster.
-		// Das Relay setzt das Hauptfenster darum selbst exakt
-		// auf 1280x800 Client-Bereich (fitSpoutWindow).
-		cmd := exec.Command(spoutPath,
-			"--transparent-painting-enabled",
-			"--off-screen-frame-rate=60",
-			"--multi-threaded-message-loop",
-			"--force-device-scale-factor=1",
-			"--hide-controls",
-			"--cache-path=cache-flower-of-life",
-			"--url="+outputURL)
-		cmd.Dir = filepath.Dir(spoutPath)
-		prepareChild(cmd)
-		if err := cmd.Start(); err != nil {
-			fmt.Println("SpoutBrowser-Start fehlgeschlagen:", err)
-		} else {
-			fmt.Println("SpoutBrowser-Output gestartet, Fenster wird auf exakt 1280x800 gesetzt (nicht bedienen).")
-			// Nur dieser eigene Child darf bei „Alles
-			// schließen“ beendet werden.
-			r.childMu.Lock()
-			r.spoutCmd = cmd
-			r.childMu.Unlock()
-			go fitSpoutWindow(cmd.Process.Pid, 1280, 800)
-		}
-	} else {
-		fmt.Println("SpoutBrowser.exe nicht gefunden neben dem Relay:", spoutPath)
-		fmt.Println("Output-URL von Hand in SpoutBrowser laden:", outputURL)
-	}
+	r.startSpout(exeDir, port, presentation, spoutPath)
 
 	if !withControl {
 		fmt.Println("Handy-Modus: keine Desktop-Steuerung. Handy per Code/IP oben verbinden.")
@@ -2076,6 +2182,11 @@ func main() {
 	fmt.Println(" Dieses Fenster offen lassen. Strg+C beendet das Relay.")
 	fmt.Println("--------------------------------------------------")
 
+	// Test 2: Startparameter merken fuer „SpoutBrowser-
+	// Output öffnen“ (auch im none-Modus, Tests).
+	r.launchExeDir = exeDir
+	r.launchPresentation = *presentation
+	r.launchSpoutPath = *spoutPath
 	if effectiveMode != "none" {
 		go r.launch(exeDir, *port, *presentation, *spoutPath, *chromePath,
 			*localControl, effectiveMode == "desktop")

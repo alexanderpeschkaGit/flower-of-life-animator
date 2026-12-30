@@ -809,6 +809,164 @@ try {
   assert.equal(listenerOpen, false, "Listener muss geschlossen sein");
   ok("Alles schließen: Desktop-Shutdown benachrichtigt alle, beendet eigenen Child-Baum + Relay (Exit 0), Listener zu");
 
+
+  // --- Test 2 „SpoutBrowser-Output öffnen“ + Hello-Dedupe ---
+  // Relay ohne Auto-Launch, Fake-SpoutBrowser per
+  // -spoutbrowser: Handy darf nicht, Desktop startet,
+  // Doppelstart abgelehnt, nach Child-Tod Neustart ok,
+  // Alles schließen beendet auch den neu gestarteten.
+  const PORT_F = 18770;
+  const stateF = mkdtempSync(tmpdir() + "/fol-relay-f-");
+  const childPidFileF = stateF + "/child.pid";
+  const childScriptF = stateF + "/fake-spoutbrowser.sh";
+  writeFileSync(childScriptF,
+    "#!/bin/sh\necho $$ > " + childPidFileF + "\nsleep 60 &\nwait\n",
+    { mode: 0o755 });
+  const relayF = startRelay(PORT_F,
+    ["-token", TOKEN, "-code", CODE,
+     "-spoutbrowser", childScriptF, "-presentation", "black"],
+    stateF);
+  await waitHealth(PORT_F);
+  const baseF = `http://127.0.0.1:${PORT_F}`;
+  const deskF = client(baseF, "desktop", "desktop-f");
+  const phoneF = client(baseF, "phone", "phone-f",
+    "&token=" + TOKEN);
+  await Promise.all([deskF.open(), phoneF.open()]);
+  await deskF.waitFor(m => m.kind === "relay.hello", "hello F");
+  // Hello-Dedupe: 6x hello schnell hintereinander darf
+  // hoechstens eine relay.hello-Antwort geben (vorher
+  // Endlosschleife Output<->Relay, Preset-Klick-Bug).
+  const markHello = deskF.mark();
+  for (let i = 0; i < 6; i++) deskF.send({ kind: "hello" });
+  await sleep(600);
+  const helloReplies = deskF.inbox.slice(markHello)
+    .filter(m => m.kind === "relay.hello").length;
+  assert.ok(helloReplies <= 1,
+    "Hello-Dedupe: max. 1 relay.hello/s, waren " + helloReplies);
+  ok("Hello-Dedupe: keine relay.hello-Flut (Preset-Klick-Schleife gekappt)");
+  // Handy darf SpoutBrowser nicht oeffnen.
+  const markPhone = phoneF.mark();
+  phoneF.send({ kind: "relay.cmd", type: "spout.open",
+    cmd: { type: "spout.open" } });
+  await phoneF.expectNone(m => m.kind === "relay.spout",
+    "Handy-spout.open darf keine Antwort/Start ausloesen",
+    markPhone, 500);
+  assert.equal(existsSync(childPidFileF), false,
+    "Handy-spout.open darf keinen Child starten");
+  ok("SpoutBrowser-Output öffnen: Handy-Rolle abgelehnt, kein Start");
+  // Desktop startet.
+  deskF.send({ kind: "relay.cmd", type: "spout.open",
+    cmd: { type: "spout.open" } });
+  const open1 = await deskF.waitFor(
+    m => m.kind === "relay.spout", "relay.spout Antwort");
+  assert.equal(open1.ok, true, "Desktop-spout.open muss ok sein");
+  assert.equal(open1.address, "/fol/relay/spout/open");
+  for (let i = 0; i < 40 && !existsSync(childPidFileF); i++)
+    await sleep(150);
+  assert.ok(existsSync(childPidFileF), "Child muss laufen");
+  const childPidF1 = Number(
+    readFileSync(childPidFileF, "utf8").trim());
+  assert.ok(childPidF1 > 0);
+  ok("SpoutBrowser-Output öffnen: Desktop startet eigenen Child");
+  // Doppelstart ehrlich abgelehnt.
+  const markDup = deskF.mark();
+  deskF.send({ kind: "relay.cmd", type: "spout.open",
+    cmd: { type: "spout.open" } });
+  const open2 = await deskF.waitFor(
+    m => m.kind === "relay.spout", "Doppelstart-Antwort", markDup);
+  assert.equal(open2.ok, false,
+    "Doppelstart muss abgelehnt werden");
+  assert.ok(String(open2.error || "").length > 0);
+  ok("SpoutBrowser-Output öffnen: Doppelstart abgelehnt (kein zweiter Sender)");
+  // Child von Hand schliessen (wie Fenster zu), dann Neustart.
+  process.kill(childPidF1, "SIGKILL");
+  await sleep(700);
+  const markRe = deskF.mark();
+  deskF.send({ kind: "relay.cmd", type: "spout.open",
+    cmd: { type: "spout.open" } });
+  const open3 = await deskF.waitFor(
+    m => m.kind === "relay.spout", "Neustart-Antwort", markRe);
+  assert.equal(open3.ok, true,
+    "Neustart nach Child-Tod muss ok sein: " +
+    JSON.stringify(open3));
+  await sleep(400);
+  const childPidF2 = Number(
+    readFileSync(childPidFileF, "utf8").trim());
+  assert.ok(childPidF2 > 0 && childPidF2 !== childPidF1,
+    "Neuer Child mit neuer PID erwartet");
+  ok("SpoutBrowser-Output öffnen: Neustart nach Schließen geht");
+  // Alles schließen beendet auch den neu gestarteten Child.
+  deskF.send({ kind: "relay.cmd", type: "relay.shutdown",
+    cmd: { type: "relay.shutdown" } });
+  await deskF.waitFor(m => m.kind === "relay.shutdown",
+    "Shutdown F");
+  const relayExitF = await Promise.race([
+    new Promise(r => relayF.once("exit", r)),
+    sleep(8000).then(() => "timeout"),
+  ]);
+  assert.equal(relayExitF, 0, "Relay F muss mit Exit 0 enden");
+  let childAliveF = true;
+  try { process.kill(childPidF2, 0); }
+  catch { childAliveF = false; }
+  assert.equal(childAliveF, false,
+    "Neu gestarteter Child muss mit beendet sein");
+  ok("Alles schließen beendet auch den per Button neu gestarteten SpoutBrowser");
+
+  // --- Test 2 Flashwave + Audio-Hauptschalter ---
+  // Handy darf beides (Live-Befehle wie Presetwechsel),
+  // Output bekommt sie mit OSC-Adresse; gefaelschte
+  // relay.*-Kinds werden abgelehnt (kein Routing).
+  const PORT_G = 18771;
+  const stateG = mkdtempSync(tmpdir() + "/fol-relay-g-");
+  const relayG = startRelay(PORT_G,
+    ["-token", TOKEN, "-code", CODE], stateG);
+  await waitHealth(PORT_G);
+  const baseG = `http://127.0.0.1:${PORT_G}`;
+  const outG = client(baseG, "output", "output-g");
+  const phoneG = client(baseG, "phone", "phone-g",
+    "&token=" + TOKEN);
+  const deskG = client(baseG, "desktop", "desktop-g");
+  await Promise.all([outG.open(), phoneG.open(), deskG.open()]);
+  await sleep(300);
+  let markG = outG.mark();
+  phoneG.send({ kind: "cmd",
+    cmd: { type: "trigger", kind: "radio" } });
+  const trigG = await outG.waitFor(
+    m => m.kind === "cmd" && m.cmd &&
+      m.cmd.type === "trigger",
+    "Handy-Flashwave an Output", markG);
+  assert.equal(trigG.address, "/fol/trigger");
+  assert.equal(trigG.origin.role, "phone");
+  ok("Flashwave: Handy-Trigger erreicht Output (/fol/trigger)");
+  markG = outG.mark();
+  phoneG.send({ kind: "cmd",
+    cmd: { type: "audioMaster.set", on: false } });
+  const amG = await outG.waitFor(
+    m => m.kind === "cmd" && m.cmd &&
+      m.cmd.type === "audioMaster.set",
+    "Handy-Audio-Hauptschalter an Output", markG);
+  assert.equal(amG.address, "/fol/audio/master");
+  assert.equal(amG.cmd.on, false);
+  ok("Audio-Hauptschalter: Handy darf schalten (/fol/audio/master)");
+  markG = outG.mark();
+  deskG.send({ kind: "cmd",
+    cmd: { type: "audioMaster.set", on: true } });
+  const amG2 = await outG.waitFor(
+    m => m.kind === "cmd" && m.cmd &&
+      m.cmd.type === "audioMaster.set" && m.cmd.on === true,
+    "Desktop-Audio-Hauptschalter an Output", markG);
+  assert.equal(amG2.origin.role, "desktop");
+  ok("Audio-Hauptschalter: Desktop darf schalten (letzter Befehl gewinnt)");
+  markG = outG.mark();
+  phoneG.send({ kind: "relay.shutdown",
+    cmd: { type: "relay.shutdown" } });
+  await outG.expectNone(
+    m => m.kind === "relay.shutdown",
+    "gefaelschtes relay.shutdown darf nicht routen",
+    markG, 500);
+  ok("Ungueltig: gefaelschtes relay.*-Kind wird nicht geroutet");
+  await stopRelay(relayG);
+
   // OSC-Tabellen in Go und Doku muessen gleich sein.
   const root = new URL("..", import.meta.url).pathname;
   const go = readFileSync(root + "relay/main.go", "utf8");

@@ -1,0 +1,67 @@
+Flower of Life – FPS-Optimierung Test 4 (2026-12-30)
+Nur Testpaket. Live-Stand für den 31.12. unverändert.
+Korrigiertes Test 3 bleibt Rückfall.
+Version muss „· FPS-Optimierung Test 4 · Reset
+Standard“ zeigen (Panel 11 „Output“ / Panel 10
+„Diagnose“). Steuerung LOKAL aus dem Relay öffnen
+(start-flower-phase1.bat) – NICHT die /remote/-
+Adresse, dort fehlen die Test-2-/3-/4-Fixes.
+
+Installation wie Test 3:
+Altes Relay + SpoutBrowser vollständig schließen.
+Neue flower-relay.exe UND alle 4 Start-Bats aus
+diesem Zip in den SpoutBrowser-Ordner kopieren
+(alte ersetzen). Mit start-flower-phase1.bat
+frisch starten, Versionsmarker prüfen.
+
+Was neu ist (alles aus Test 3 bleibt: Übergang
+global nur oben + Vollbild, Handy-Regler oberhalb
+der Presets, Würfel-0, FPS-Fix, Preset-Klick,
+Alles schließen, SpoutBrowser-Button, Flashwave,
+Audio-Hauptschalter, Vorschau-Toggle):
+„Reset Standard“ (Panel 11 → Fernbedienungs-
+Presets) lädt jetzt „Standard“:
+1. Dein „Standard“ aus deiner Exportdatei
+   (yellowPink, Übergang 17,6 s, Stagger 50 %,
+   AutoPlay an, Verweildauer 28 s) ist fest
+   eingebettet und steht als „mitgeliefert“ in
+   der Liste – auch bei frischer Steuerung und
+   am Handy. „test“ ist nicht eingebettet.
+2. Eigenen Standard festlegen: gewünschten
+   Stand unter dem Namen „Standard“ speichern.
+   „Reset Standard“ lädt dann dein lokales
+   Preset (gewinnt über das eingebettete).
+   Achtung: Lokale Relay-Steuerung und /remote/
+   haben getrennten Speicher – „Standard“ muss
+   in derselben Steuerung gespeichert sein, in
+   der du Reset drückst (eingebettet geht immer).
+3. Lokales „Standard“ löschen bringt das
+   eingebettete zurück, nicht die Werksein-
+   stellung. Allgemeine Reset-Buttons bleiben
+   unverändert die Werkseinstellungs-Rettung.
+
+Prüfliste:
+A. Frisch (kein lokales „Standard“): Liste zeigt
+   „Standard · yellowPink · mitgeliefert“,
+   „Reset Standard“ lädt weich 17,6 s / Stagger
+   50 % / AutoPlay 28 s, Status nennt
+   „mitgeliefertes „Standard“-Preset geladen“.
+B. Anderen Stand einstellen, als „Standard“
+   speichern, Stand verstellen, „Reset
+   Standard“ lädt deine Werte, Status nennt
+   „eigenes „Standard“-Preset geladen“.
+C. „Standard“ erneut mit anderen Werten
+   speichern (überschreiben), Reset lädt die
+   neuen Werte.
+D. Lokales „Standard“ löschen: eingebettetes
+   ist wieder da („mitgeliefert“), Reset lädt
+   wieder yellowPink / 17,6 s / 50 % / 28 s.
+E. Handy: „Standard“ steht in der Fernbedie-
+   nungs-Preset-Liste und lädt.
+F. Test-3-Regression kurz: „Übergang global“
+   oben + Vollbild synchron, Handy drei Regler
+   oberhalb der Presets, Preset-Klick geht,
+   FPS sichtbar ~60 mit Resolume, verdeckt
+   Ziel ~60 (vorher 34).
+G. Alles schließen zuletzt: Relay-Fenster zu?
+   SpoutBrowser zu? Resolume offen?

@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-title Flower of Life Relay - Phase 1.2 lokal TEST (offline, Schwarz/Alpha0)
+title Flower of Life Relay - FPS-Optimierung Test 4 (offline)
 if not exist "flower-relay.exe" (
   echo flower-relay.exe fehlt in diesem Ordner.
   pause
@@ -14,12 +14,16 @@ if not exist "SpoutBrowser.exe" (
   exit /b 1
 )
 echo OFFLINE-Variante ohne Internet und ohne Handy:
-echo Steuerung lokal statt von der /remote/-Adresse (1.1 ohne Buttons)
-echo (nur mitgelieferte Presets), kein LAN offen.
+echo Steuerung lokal aus dem Relay (Test-3-Fixes enthalten),
+echo nur mitgelieferte Presets, kein LAN offen.
 echo Altes Relay-Fenster und alten SpoutBrowser vorher schliessen.
+echo Anleitung: TESTANLEITUNG-FPS-OPTIMIERUNG-TEST4.txt
 echo Dieses Fenster ist das Statusfenster - offen lassen.
+echo Bei "Alles schliessen" geht auch dieses Fenster zu.
 echo.
 flower-relay.exe -mode desktop -local-control
-echo.
-echo Relay beendet.
-pause
+if errorlevel 1 (
+  echo.
+  echo Relay mit Fehler beendet - Meldung oben lesen.
+  pause
+)

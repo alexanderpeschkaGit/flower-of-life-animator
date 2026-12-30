@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-title Flower of Life Relay - Phase 1.2 lokal TEST Handy-Modus (Schwarz/Alpha0)
+title Flower of Life Relay - FPS-Optimierung Test 4 Handy-Modus
 if not exist "flower-relay.exe" (
   echo flower-relay.exe fehlt in diesem Ordner.
   pause
@@ -25,9 +25,12 @@ echo diesem Fenster. Ein vertrautes Handy verbindet sich
 echo automatisch wieder.
 echo Windows-Firewall kann fragen: nur "Privates Netzwerk"
 echo erlauben, nicht "Oeffentliches Netzwerk".
+echo Anleitung: TESTANLEITUNG-FPS-OPTIMIERUNG-TEST4.txt
 echo Dieses Fenster ist das Statusfenster - offen lassen.
 echo.
 flower-relay.exe -lan -mode handy
-echo.
-echo Relay beendet.
-pause
+if errorlevel 1 (
+  echo.
+  echo Relay mit Fehler beendet - Meldung oben lesen.
+  pause
+)

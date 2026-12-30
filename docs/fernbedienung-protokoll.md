@@ -219,7 +219,26 @@ Doppelzustellung, wenn beide Wege tragen.
   Fenster bitte manuell schließen“. Relay nicht verbunden:
   nichts wird gesendet, nichts vorgetäuscht. Das Handy
   zeigt nur die Meldung, dass der Desktop alles
-  geschlossen hat (kein Button).
+  geschlossen hat (kein Button). Test 2: Start-Bat
+  pausiert nur noch bei Fehler (Relay-Fenster geht bei
+  Exit 0 von selbst zu), taskkill mit Timeout,
+  Shutdown-Watchdog beendet das Relay nach 6 s
+  notfalls selbst (Exit 0).
+- **SpoutBrowser-Output öffnen (Test 2):** Button in
+  Panel 11 der Desktop-Steuerung, getrennt vom
+  „Output-Fenster im Browser öffnen“ (Chrome-Fenster).
+  Sendet `kind:"relay.cmd"`, `cmd.type:"spout.open"`
+  (`/fol/relay/spout/open`) — nur Loopback-Desktop,
+  Handy darf nicht. Relay startet die SpoutBrowser.exe
+  mit denselben Flags (ohne `--always-on-top`, mit
+  Anti-Verdeckungs-Flags) und derselben Präsentation
+  wie beim Relay-Start neu, Fenster exakt 1280×800,
+  Child-Tracking aktualisiert (Alles schließen beendet
+  auch den neu gestarteten). Läuft der Output bereits
+  oder ist ein Output verbunden, wird ehrlich abgelehnt
+  (kein zweiter Sender); Button dann deaktiviert.
+  Antwort `kind:"relay.spout"` mit `ok`/`error` nur an
+  den Desktop.
 - **Handy-Wischen rauf/runter:** nur auf dem festen
   Vorschau-Fenster (`touch-action:none`, Vorschau an wie
   aus, Interface slidet/scrollt nicht), wie in der
@@ -495,6 +514,8 @@ bleibt Quelle, Relay ist Zwischenspeicher, kein zweiter Master.
 | `/fol/relay/pairing`, `/fol/relay/pairing/regen` | Pairing-Stand / neu erzeugen | Desktop ↔ Relay |
 | `/fol/relay/trust`, `/fol/relay/trust/request`, `/fol/relay/trust/revokeAll` | Vertrautes Gerät / anfordern / alle widerrufen | Handy/Desktop ↔ Relay |
 | `/fol/relay/phone/disconnectAll` | alle Handys trennen | Desktop → Relay |
+| `/fol/relay/spout/open` | „SpoutBrowser-Output öffnen“ (Panel 11, Test 2): `relay.cmd {type:"spout.open"}` nur Loopback-Desktop, Handy/LAN abgelehnt; Relay startet eigenen SpoutBrowser neu (gleiche Flags ohne `--always-on-top`, gleiche Präsentation, Fenster exakt 1280×800), Doppelstart bei verbundenem Output/laufendem Child ehrlich abgelehnt; Antwort `kind:"relay.spout" {ok, error?}` nur an Desktop | Desktop → Relay → Desktop |
+| `/fol/audio/master` | Audio-Hauptschalter (Test 2): `cmd {type:"audioMaster.set", on}` von Desktop oder Handy (Live-Befehl), Output führt aus und meldet `audioMaster` in Status/State; aus = Pegel wirken als 0, Einzel-Einstellungen/Presets unverändert, nicht gespeichert, frischer Output an. Manueller Flashwave `cmd {type:"trigger", kind:"radio"|"kick"}` (`/fol/trigger`) von Desktop (Taste T/⚡) oder Handy (⚡ Flashwave) feuert auch bei Audio aus | Desktop/Handy → Output |
 | `/fol/relay/shutdown` | „⏻ Alles schließen“: `relay.cmd {type:"relay.shutdown"}` nur Loopback-Desktop; Relay bestätigt `kind:"relay.shutdown"` an alle, beendet eigenen SpoutBrowser-Child + sich selbst, Handy getrennt, Resolume bleibt offen | Desktop → Relay → alle |
 | `/fol/relay/cache` | Cache-Bestätigung `{ok, what, cachedAt}` | Relay → Desktop |
 | `/fol/relay/cmd` | Relay-Befehl ohne bekanntes `cmd.type` | Steuerung → Relay |
