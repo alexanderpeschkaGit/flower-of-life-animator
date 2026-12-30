@@ -104,3 +104,26 @@ WENN ETWAS NICHT GEHT
 Nur dein PC kann beweisen: echte Sendergröße in Resolume,
 Alpha über deinem Hintergrund, FPS parallel zu Resolume,
 Audio-Eingang, Chrome-Fenstergröße/Gefühl.
+
+UPDATE RELAY 0.2 (2026-12-30, nach Test Sender 2002x1730)
+----------------------------------------------------------
+- Sender-Fix: Die Start-Flags allein setzen keine
+  Fenstergröße; exakt 1280x800 war früher das aus Panel 11
+  geöffnete Output-Fenster. Das Relay setzt das
+  SpoutBrowser-Fenster jetzt selbst exakt auf 1280x800
+  Client-Bereich und meldet das im Relay-Fenster
+  ("SpoutBrowser-Fenster exakt 1280x800"). Panel 11 zeigt
+  zusätzlich "Sender/Viewport" und warnt bei Abweichung.
+  Bitte in Resolume gegenprüfen: Width 1280, Height 800.
+- Vorschau optional: Panel 11 "Vorschau hier anzeigen"
+  zeigt kleine Live-Bilder des Outputs in der Steuerung
+  (Standard aus, kein zweites Rendern).
+- AutoPlay-Schnellregler neben Info/Bedienung oben in der
+  Steuerung: Trigger + Zeitregler (Verweildauer 3-60 s).
+  Taste A schaltet AutoPlay an/aus (auch in der schlanken
+  Standalone).
+- Übergangszeit verdoppelt: 0-20 s statt 0-10 s
+  (Desktop, Handy, schlanke Standalone, Output).
+  Für langsame Übergänge beim Conscious Event z. B.
+  12-20 s einstellen; AutoPlay-Verweildauer entsprechend
+  länger wählen (Zeitregler bis 60 s).

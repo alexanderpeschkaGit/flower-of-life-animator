@@ -76,6 +76,8 @@ und Output/Fernbedienung denselben Kern benutzen.
 | `/fol/state/status` | Output-Status (Preset, Aufbau, AutoPlay, fps, Herkunft, geändert) | Output → Steuerungen |
 | `/fol/state/request` | Steuerung fordert echten Output-Zustand an (Reconnect) | Steuerung → Output |
 | `/fol/state/report` | Output meldet echten Zustand nach eigenem Wechsel | Output → Steuerungen |
+| `/fol/output/preview` | Vorschau an/aus (Output schickt kleine Live-Bilder) | Steuerung → Output |
+| `/fol/output/previewFrame` | Vorschau-Bild (JPEG, droppable) | Output → Steuerungen |
 | `/fol/output/config` | Auflösung/Darstellung (1280×800, Schwarz/Add oder Alpha) | Desktop → Output |
 | `/fol/audio/levels` | Bass/Mid/High/Transient, nur Pegel | Desktop → Output |
 | `/fol/trigger` | Radio-/Kick-Trigger | Steuerung → Output |

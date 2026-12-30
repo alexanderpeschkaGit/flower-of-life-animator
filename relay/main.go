@@ -47,7 +47,7 @@ import (
 //go:embed app/index.html
 var embeddedApp []byte
 
-const relayVersion = "Phase 0 · Relay 0.1 · 2026-12-30"
+const relayVersion = "Phase 0 · Relay 0.2 Sender-Fix · 2026-12-30"
 const maxMessageBytes = 4 << 20 // Preset-Bundle + Snapshot passen locker
 
 // OSC-kompatible Adressen je Nachrichtentyp/Kommando.
@@ -70,6 +70,7 @@ var cmdAddresses = map[string]string{
 	"param.batch":        "/fol/param/batch",
 	"state.apply":        "/fol/state/apply",
 	"output.config":      "/fol/output/config",
+	"output.preview":     "/fol/output/preview",
 	"trigger":            "/fol/trigger",
 	"surprise":           "/fol/surprise",
 	"transition.length":  "/fol/transition/length",
@@ -86,6 +87,7 @@ var kindAddresses = map[string]string{
 	"bundle":   "/fol/preset/bundle",
 	"audio":    "/fol/audio/levels",
 	"status":   "/fol/state/status",
+	"preview":  "/fol/output/previewFrame",
 	"state":    "/fol/state/report",
 	"cmd":      "/fol/cmd",
 }
@@ -249,7 +251,7 @@ func (r *relay) route(from *client, msg map[string]interface{}, payload []byte) 
 	if cmd, ok := msg["cmd"].(map[string]interface{}); ok {
 		cmdType, _ = cmd["type"].(string)
 	}
-	droppable := kind == "audio" || kind == "status" || kind == "ping"
+	droppable := kind == "audio" || kind == "status" || kind == "ping" || kind == "preview"
 	for _, c := range r.snapshotClients() {
 		if c == from {
 			continue
@@ -595,7 +597,10 @@ async function tick(){
   h+='<div class="card"><b>Output</b><br>Preset: '+(st.preset||'–')+
    ' · Slot '+(st.slot||'–')+' · Aufbau '+(st.buildTarget===1?'an':'aus')+
    ' · AutoPlay '+(ap.playing?'läuft':ap.paused?'pausiert':'aus')+
-   '<br>'+(st.width||'?')+' × '+(st.height||'?')+' · '+(st.presentation||'')+
+   '<br>Ziel '+(st.width||'?')+' × '+(st.height||'?')+
+   ' · Sender/Viewport '+((st.viewport&&st.viewport.w)||'?')+
+   ' × '+((st.viewport&&st.viewport.h)||'?')+
+   ' · '+(st.presentation||'')+
    ' · '+(st.fps||'?')+' fps · Audio '+(st.audioActive?'aktiv':'aus')+
    '<br>Letzte Änderung: '+((st.live&&st.live.lastOrigin)||'–')+
    ' · '+((st.live&&st.live.lastAddress)||'')+
@@ -640,10 +645,13 @@ func launch(exeDir string, port int, presentation, spoutPath, chromePath string)
 		spoutPath = filepath.Join(exeDir, "SpoutBrowser.exe")
 	}
 	if _, err := os.Stat(spoutPath); err == nil {
-		// Exakt die bewiesenen Flags der Startdatei
-		// start-spoutbrowser-flower-steuerung-1zu1-ohne-leiste.bat:
-		// Sender exakt 1280x800. Nur die URL ist neu (Output statt
-		// Steuerung, Relay statt BroadcastChannel).
+		// Bewiesene Flags der Startdatei
+		// start-spoutbrowser-flower-steuerung-1zu1-ohne-leiste.bat.
+		// Wichtig (2026-12-30, Sender war 2002x1730): Die Flags
+		// allein setzen keine Fenstergröße — exakt 1280x800 war
+		// früher das aus Panel 11 geöffnete Output-Fenster.
+		// Das Relay setzt das Hauptfenster darum selbst exakt
+		// auf 1280x800 Client-Bereich (fitSpoutWindow).
 		cmd := exec.Command(spoutPath,
 			"--transparent-painting-enabled",
 			"--off-screen-frame-rate=60",
@@ -656,7 +664,8 @@ func launch(exeDir string, port int, presentation, spoutPath, chromePath string)
 		if err := cmd.Start(); err != nil {
 			fmt.Println("SpoutBrowser-Start fehlgeschlagen:", err)
 		} else {
-			fmt.Println("SpoutBrowser-Output gestartet (1280x800, nicht bedienen).")
+			fmt.Println("SpoutBrowser-Output gestartet, Fenster wird auf exakt 1280x800 gesetzt (nicht bedienen).")
+			go fitSpoutWindow(cmd.Process.Pid, 1280, 800)
 		}
 	} else {
 		fmt.Println("SpoutBrowser.exe nicht gefunden neben dem Relay:", spoutPath)

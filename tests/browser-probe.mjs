@@ -142,6 +142,13 @@ try {
   await waitFor(output, () =>
     FOL_OUTPUT.status().buildTarget === 1, "Aufbau im Output");
   ok("Abbau/Aufbau + Uebergangszeit steuern Output");
+  await control.evaluate(() => setTransitionLength(2000));
+  await waitFor(output, () => transitionLengthSec() === 20,
+    "Uebergangszeit 20 s im Output");
+  await control.evaluate(() => setTransitionLength(500));
+  await waitFor(output, () => transitionLengthSec() === 5,
+    "Uebergangszeit zurueck auf 5 s");
+  ok("Uebergangszeit verdoppelt: 0-20 s (vorher 0-10 s)");
 
   // AutoPlay
   await control.evaluate(() => {
@@ -160,6 +167,45 @@ try {
     !FOL_OUTPUT.status().autoPlay.playing &&
     !FOL_OUTPUT.status().autoPlay.paused, "AutoPlay aus");
   ok("AutoPlay Start/Pause/Stopp im Output");
+
+  // AutoPlay-Schnellregler + Taste A + Zeitregler
+  const quick = await control.evaluate(() => ({
+    btn: !!document.getElementById("autoPlayQuickBtn"),
+    slider: !!document.getElementById("autoPlayQuickDwell"),
+  }));
+  assert.deepEqual(quick, { btn: true, slider: true });
+  await control.keyboard.press("a");
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().autoPlay.playing === true,
+    "Taste A startet AutoPlay im Output");
+  await control.evaluate(() => {
+    const sl = document.getElementById("autoPlayQuickDwell");
+    sl.value = 25;
+    sl.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().autoPlay.dwellSec === 25,
+    "Zeitregler wirkt im Output");
+  await control.keyboard.press("a");
+  await waitFor(output, () =>
+    !FOL_OUTPUT.status().autoPlay.playing,
+    "Taste A stoppt AutoPlay im Output");
+  ok("AutoPlay-Taste A + Schnellregler/Zeitregler neben Info");
+
+  // Vorschau optional: echte Output-Bilder in der Steuerung
+  await control.evaluate(() =>
+    document.getElementById("outputPreviewBtn").click());
+  await waitFor(control, () => {
+    const img = document.getElementById("folPreviewImg");
+    return img && !img.hidden && img.src.startsWith("data:image/jpeg");
+  }, "Vorschau-Bild vom Output", 10000);
+  const grid2 = await control.evaluate(() =>
+    document.getElementById("outputGrid").textContent);
+  assert.match(grid2, /Sender\/Viewport/);
+  assert.match(grid2, /1280 × 800/);
+  await control.evaluate(() =>
+    document.getElementById("outputPreviewBtn").click());
+  ok("Vorschau optional an/aus, Sender/Viewport im Panel 11");
 
   // Audio: Steuerung analysiert (Fake-Mikrofon), Output nur Pegel
   await control.evaluate(() => toggleMic());
