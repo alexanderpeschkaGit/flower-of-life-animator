@@ -1,0 +1,106 @@
+Flower of Life – Fernbedienung Phase 0 (Desktop-Beweis)
+=========================================================
+Branch remote-fernbedienung, noch nichts veröffentlicht.
+Main/GitHub Pages und deine laufende Beamer-Version bleiben
+unverändert. SpoutBrowser wird nicht mehr bedient und bleibt
+exakt 1280x800.
+
+VORBEREITUNG
+------------
+1. Altes Relay-Fenster und alten SpoutBrowser schließen
+   (sonst gibt es zwei Spout-Sender).
+2. flower-relay.exe und start-flower-phase0.bat in den
+   SpoutBrowser-Ordner kopieren (dort, wo SpoutBrowser.exe
+   liegt, wie bei den bisherigen Startdateien).
+3. Windows kann beim ersten Start fragen, ob die EXE
+   ausgeführt werden darf (unbekannter Herausgeber):
+   "Weitere Informationen" -> "Trotzdem ausführen".
+   Eine Firewall-Freigabe ist nicht nötig (nur 127.0.0.1,
+   nur dieser PC).
+
+START
+-----
+4. start-flower-phase0.bat doppelklicken.
+   Erwartet: Relay-Statusfenster (Konsole) geht auf,
+   SpoutBrowser startet mit dem reinen Output, Chrome
+   öffnet die Desktop-Steuerung in normaler Fenstergröße.
+   Im Relay-Fenster erscheinen "verbunden: Output" und
+   "verbunden: Desktop-Steuerung".
+   Status auch im Browser: http://127.0.0.1:8765/status
+
+WICHTIG: PRESETS / ORIGIN
+-------------------------
+Die Steuerung läuft im Test von 127.0.0.1, nicht von
+GitHub Pages. Darum sieht sie nur die mitgelieferten
+Bundle-Presets (Tasten 1-9), nicht deine lokalen
+Pages-Presets. Verloren geht nichts: Die Pages-Presets
+bleiben unangetastet.
+Willst du deine aktuellen Presets im Test: auf der
+Pages-Steuerung (?steuerung=1) unter "Meine Presets"
+"Preset-Bundle exportieren", dann in der Relay-Steuerung
+im Expertenbereich die JSON-Datei importieren. Das
+schreibt nur in die 127.0.0.1-Origin.
+Nach Merge/Freigabe läuft die Steuerung wieder auf der
+Pages-Origin mit deiner echten Bibliothek.
+
+TEST
+----
+5. In Resolume die Spout-Quelle wählen. Erwartet:
+   Sender exakt 1280x800. Alpha transparent
+   (premultipliziert): über hellem Hintergrund kein
+   schwarzer Kasten (Normal/Alpha) bzw. Add wie bisher.
+   Für Schwarz/Add stattdessen in Panel 11 der Steuerung
+   "Schwarz / Add" wählen.
+6. In der Chrome-Steuerung (Panel 11 "Output" zeigt
+   Relay verbunden, Herkunft, Preset-Stand):
+   - Presets 1-9 laden (Tasten oder Liste)
+   - Aufbau/Abbau, Übergangszeit ändern
+   - AutoPlay starten/pausieren/stoppen
+   - einen Regler ändern: Panel 11 muss
+     "geändert, nicht gespeichert" zeigen,
+     Herkunft "Desktop"
+   Alles muss im Spout-Output/Resolume ankommen, ohne
+   SpoutBrowser anzufassen. Kein Hinweis-Text im Bild.
+7. Audio in der Steuerung einschalten (Mikrofon/Line-in
+   am PC). Erwartet: Bild reagiert, Panel 11 Audio
+   "Pegel aktiv". Der Output öffnet kein Mikrofon.
+8. FPS parallel zu Resolume: Panel 11 zeigt Output-FPS.
+   Erwartet rund 60 fps bei 1280x800.
+9. Reconnect-Test: Chrome-Steuerung schließen.
+   Erwartet: Output hält das Bild und startet nach
+   wenigen Sekunden AutoPlay. Steuerung wieder öffnen:
+   http://127.0.0.1:8765/?steuerung=1&relay=1
+   Erwartet: Sie übernimmt den laufenden Output-Zustand
+   (gleiches Preset), kein Rücksprung auf alten Stand.
+10. Schlanke Standalone (optional, ohne Relay/Spout):
+    http://127.0.0.1:8765/?slim=1
+    Presets 1-10, Aufbau/Abbau, AutoPlay, Audio,
+    Vollbild, Regler Tempo/Übergang/Zoom/Audio-Stärke,
+    Preset speichern. Geht auch offline als einzelne
+    HTML-Datei mit ?slim=1.
+
+BEENDEN
+-------
+Chrome-Steuerung und SpoutBrowser schließen, dann im
+Relay-Fenster Strg+C.
+
+WENN ETWAS NICHT GEHT
+---------------------
+- "Port kann nicht geöffnet werden": Altes Relay läuft
+  noch. Altes Relay-Fenster schließen.
+- Panel 11 "Relay getrennt": Läuft flower-relay.exe?
+  Relay-Fenster offen lassen.
+- Kein Output in Resolume: SpoutBrowser/Resolume wie
+  bisher auf dieselbe GPU ("Hohe Leistung") stellen,
+  SpoutBrowser zuerst starten.
+- Sender nicht 1280x800: SpoutBrowser-Fenster nicht
+  ziehen/vergrößern, neu starten und Größe in Resolume
+  ablesen, mir den Wert schicken.
+- Bitte zurückmelden: Sendergröße, FPS in Panel 11,
+  Preset/Aufbau/AutoPlay/Audio ja/nein, Reconnect ja/nein,
+  und bei Fehlern die Diagnose aus Panel 11 kopieren
+  ("Diagnose kopieren").
+
+Nur dein PC kann beweisen: echte Sendergröße in Resolume,
+Alpha über deinem Hintergrund, FPS parallel zu Resolume,
+Audio-Eingang, Chrome-Fenstergröße/Gefühl.
