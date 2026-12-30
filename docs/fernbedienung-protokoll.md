@@ -79,8 +79,11 @@ und Output/Fernbedienung denselben Kern benutzen.
 | `/fol/state/report` | Output meldet echten Zustand nach eigenem Wechsel | Output → Steuerungen |
 | `/fol/remotePreset/apply` | Fernbedienungs-Preset (alle Einstellungen) weich laden | Steuerung → Output |
 | `/fol/pause/toggle` | Pause umschalten (pausiert auch AutoPlay) | Steuerung → Output |
-| `/fol/output/preview` | Vorschau an/aus (Output schickt kleine Live-Bilder) | Steuerung → Output |
-| `/fol/output/previewFrame` | Vorschau-Bild (JPEG, droppable) | Output → Steuerungen |
+| `/fol/speedLock/set`, `/fol/speedLock/reset` | Tempo-Sperre Geschwindigkeit + Radiowellen-Tempo: `set` Args `[locked]`, `reset` = Steuerungs-Start 50/50 + gesperrt | Steuerung → Output |
+Diskrete Kommandos der Steuerung tragen zusätzlich `transition {type, altNext, flyPattern, staggerPct, staggerOrder, staggerReverse, length}`, `autoBuild {enabled, mode, leadPct}`, `dwellSec` und `speedLock {locked}`: Der Output wendet sie vor dem Start an, damit jeder Übergang (Preset/Pfeil/Aufbau/Abbau/AutoPlay/Würfel/Reset) mit der aktuell eingestellten globalen Übergangszeit/Art läuft, auch wenn der 50-ms-Parameter-Batch noch unterwegs ist.
+
+| `/fol/output/preview` | Vorschau an/aus, `cmd {on, full}` / Args `[on, full]` (`full=0` klein 384×240 ca. alle 700 ms, `full=1` Vollauflösung = echte Output-Auflösung, Standard 1280×800, ca. alle 1000 ms) | Steuerung → Output |
+| `/fol/output/previewFrame` | Vorschau-Bild `kind:"preview"` (JPEG-Data-URL, `full`, `w`, `h`, Preset, Sender-Viewport; droppable, Steuerung zeigt es bühnenfüllend) | Output → Steuerungen |
 | `/fol/output/config` | Auflösung/Darstellung (1280×800, Schwarz/Add oder Alpha) | Desktop → Output |
 | `/fol/audio/levels` | Bass/Mid/High/Transient, nur Pegel | Desktop → Output |
 | `/fol/trigger` | Radio-/Kick-Trigger | Steuerung → Output |

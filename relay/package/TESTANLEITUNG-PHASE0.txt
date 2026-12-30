@@ -141,3 +141,60 @@ UPDATE RELAY 0.3 STARTADRESSE (2026-12-30)
 - Notfall ohne Internet/Online-Adresse:
   start-flower-phase0-lokal.bat öffnet die lokale Steuerung
   (dort nur mitgelieferte Presets).
+
+UPDATE VORSCHAU + TASTEN-TOOLTIPS (2026-12-30)
+---------------------------------------------
+- Vorschau korrigiert: Das Bild füllt jetzt die ganze
+  Bühne der Steuerung (vorher klein unter Titel/Text).
+  Titel/Erklärtext treten bei aktiver Vorschau zurück,
+  unten bleibt eine kleine Caption (Modus, Preset,
+  Sender).
+- Zweigeteilter Button in Panel 11: links "Vorschau"
+  (klein, 384x240, ca. alle 0,7 s), rechts
+  "Vollauflösung" (echte Output-Auflösung 1280x800 als
+  JPEG, ca. jede Sekunde). Aktiver Modus ist gold
+  markiert; Klick auf die andere Hälfte wechselt,
+  erneuter Klick auf den aktiven Modus schaltet aus.
+  Standard aus, kein zweites Rendern in der Steuerung.
+- Tastenbefehle beim Hovern: Buttons mit Taste zeigen
+  sie im Tooltip, wenn sie nicht schon sichtbar am
+  Button steht (z. B. "AutoPlay an/aus (Taste A)",
+  Pause P/Leertaste, Radiowelle T, Übergangsart F,
+  Vollbild V/Alt+Enter, Undo Strg+Z). Keine neuen
+  Tasten, nur vorhandene werden gezeigt.
+- Bitte testen: Vorschau klein und Vollauflösung je
+  an/aus, Bild füllt die Bühne, Sender bleibt in
+  Resolume exakt 1280x800, FPS in Panel 11.
+- Output-Diagnose in Panel 11: standardmäßig
+  eingeklappt und inaktiv bei jedem Laden. Erst
+  Ausklappen aktiviert sie (Vorschau-Button,
+  Sender/Viewport, Statuswerte, Diagnose-Bericht).
+  Einklappen pausiert (Vorschau-Wahl bleibt gemerkt),
+  "Deaktivieren" direkt daneben schaltet alles aus
+  und klappt ein. Presets, Output öffnen und
+  Auflösung/Modus bleiben außerhalb erreichbar.
+- Übergangszeit global: Der Übergang-Regler oben
+  (unter der AutoPlay-Zeit) ist DIE eine globale
+  Übergangszeit (0-20 s) für alle Übergangsarten und
+  Auslöser: Aufbau/Abbau, Preset-Slots, Pfeile,
+  Swipe, Würfeln, Farbwechsel, Reset und
+  AutoPlay-Wechsel. Panel 01, Aufbau-Langdruck und
+  Fernbedienungs-Preset zeigen/setzen denselben Wert.
+  Die Einstellungen reisen jetzt mit jedem Kommando
+  an den Output, damit kein Übergang mit veralteter
+  Zeit startet. Verweildauer bleibt getrennt;
+  Vorlauf überlappt Abbau-/Aufbau-Phase (Gesamt-
+  sequenz entsprechend kürzer, wie bisher).
+- Tempo-Sperre: Geschwindigkeit und
+  Radiowellen-Tempo starten beim frischen
+  Show-Start (Relay/Output neu) auf 50 % und
+  gesperrt; Steuerung neu laden/Reconnect
+  uebernimmt den laufenden Stand inkl. Schloss (Schloss an
+  Toggle und Reglern unter der Timeline). Gesperrt
+  aendern Presets (Slots/Pfeile/AutoPlay/
+  Fernbedienungs-Presets) und Wuerfel sie nicht;
+  manuell verstellen geht immer und friert den
+  neuen Wert ein. Toggle entsperrt (Presets/Wuerfel
+  duerfen wieder), erneutes Sperren friert den
+  aktuellen Wert ein. Reset/Werkseinstellung
+  "Standard": 50/50 + gesperrt.

@@ -47,7 +47,7 @@ import (
 //go:embed app/index.html
 var embeddedApp []byte
 
-const relayVersion = "Phase 0 · Relay 0.2 Sender-Fix · 2026-12-30"
+const relayVersion = "Phase 0 · Relay 0.4 Vorschau Vollauflösung · 2026-12-30"
 const maxMessageBytes = 4 << 20 // Preset-Bundle + Snapshot passen locker
 
 // OSC-kompatible Adressen je Nachrichtentyp/Kommando.
@@ -76,6 +76,8 @@ var cmdAddresses = map[string]string{
 	"transition.length":  "/fol/transition/length",
 	"transition.type":    "/fol/transition/type",
 	"transition.stagger": "/fol/transition/stagger",
+	"speedLock.set":      "/fol/speedLock/set",
+	"speedLock.reset":    "/fol/speedLock/reset",
 }
 
 var kindAddresses = map[string]string{
