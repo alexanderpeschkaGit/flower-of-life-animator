@@ -192,6 +192,9 @@ try {
     document.getElementById("speedLockBtn").click());
   await waitFor(output, () => SPEED_LOCK.locked === false,
     "Tempo-Sperre offen im Output", 8000);
+  const lockOrigin = await output.evaluate(() =>
+    FOL_OUTPUT.status().speedLockOrigin);
+  assert.equal(lockOrigin, "desktop");
   await control.evaluate(() =>
     FOL_CMD.dispatch({ type: "preset.loadSlot", slot: 3 }));
   await waitFor(output, () =>
