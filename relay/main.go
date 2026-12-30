@@ -633,13 +633,22 @@ func findChrome() string {
 	return ""
 }
 
-func launch(exeDir string, port int, presentation, spoutPath, chromePath string) {
+func launch(exeDir string, port int, presentation, spoutPath, chromePath string, localControl bool) {
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	outputURL := base + "/?output=1&relay=1&w=1280&h=800"
 	if presentation == "alpha" {
 		outputURL += "&alpha=1&bg=none"
 	}
-	controlURL := base + "/?steuerung=1&relay=1"
+	// Steuerung standardmäßig von der Veröffentlichungs-
+	// adresse /remote/ (gleiche Herkunft wie Pages, eigene
+	// Presets da, Updates ohne Download). Output bleibt
+	// lokal eingebettet im SpoutBrowser. --local-control
+	// öffnet stattdessen die lokale Steuerung (Notfall,
+	// falls die Online-Adresse nicht erreichbar ist).
+	controlURL := "https://alexanderpeschkagit.github.io/flower-of-life-animator/remote/?steuerung=1&relay=1"
+	if localControl {
+		controlURL = base + "/?steuerung=1&relay=1"
+	}
 
 	if spoutPath == "" {
 		spoutPath = filepath.Join(exeDir, "SpoutBrowser.exe")
@@ -702,6 +711,7 @@ func main() {
 	spoutPath := flag.String("spoutbrowser", "", "Pfad zu SpoutBrowser.exe (Standard: neben dem Relay)")
 	chromePath := flag.String("chrome", "", "Pfad zu chrome.exe")
 	appFile := flag.String("app-file", "", "index.html von Platte statt eingebettet (nur Entwicklung)")
+	localControl := flag.Bool("local-control", false, "Steuerung lokal öffnen statt von der /remote/-Veröffentlichungsadresse")
 	flag.Parse()
 
 	app := embeddedApp
@@ -766,7 +776,8 @@ func main() {
 	fmt.Println(" Flower of Life Relay –", relayVersion)
 	fmt.Println("==================================================")
 	fmt.Printf(" Statusfenster:  http://127.0.0.1:%d/status\n", *port)
-	fmt.Printf(" Steuerung:      http://127.0.0.1:%d/?steuerung=1&relay=1\n", *port)
+	fmt.Println(" Steuerung:      https://alexanderpeschkagit.github.io/flower-of-life-animator/remote/?steuerung=1&relay=1")
+	fmt.Printf(" Steuerung lokal (Notfall): http://127.0.0.1:%d/?steuerung=1&relay=1\n", *port)
 	fmt.Printf(" Output:         http://127.0.0.1:%d/?output=1&relay=1&w=1280&h=800%s\n",
 		*port, map[string]string{"alpha": "&alpha=1&bg=none", "black": ""}[*presentation])
 	fmt.Printf(" App eingebettet: %d Bytes, SHA256-Anfang %s\n", len(app), r.appHash)
@@ -779,7 +790,7 @@ func main() {
 	fmt.Println("--------------------------------------------------")
 
 	if !*noLaunch {
-		go launch(exeDir, *port, *presentation, *spoutPath, *chromePath)
+		go launch(exeDir, *port, *presentation, *spoutPath, *chromePath, *localControl)
 	}
 	srv := &http.Server{Handler: mux}
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

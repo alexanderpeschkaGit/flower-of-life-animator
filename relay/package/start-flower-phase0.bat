@@ -14,7 +14,8 @@ if not exist "SpoutBrowser.exe" (
   exit /b 1
 )
 echo Altes Relay-Fenster und alten SpoutBrowser vorher schliessen.
-echo Relay startet Output (SpoutBrowser 1280x800) und Steuerung (Chrome).
+echo Relay startet Output (SpoutBrowser 1280x800) und oeffnet die
+echo Steuerung automatisch von der /remote/-Adresse (eigene Presets).
 echo Dieses Fenster ist das Statusfenster - offen lassen.
 echo.
 flower-relay.exe

@@ -127,3 +127,17 @@ UPDATE RELAY 0.2 (2026-12-30, nach Test Sender 2002x1730)
   Für langsame Übergänge beim Conscious Event z. B.
   12-20 s einstellen; AutoPlay-Verweildauer entsprechend
   länger wählen (Zeitregler bis 60 s).
+
+UPDATE RELAY 0.3 STARTADRESSE (2026-12-30)
+------------------------------------------
+- Gleiche Startdatei start-flower-phase0.bat wie bisher,
+  aber die Steuerung öffnet sich jetzt automatisch von der
+  Veröffentlichungsadresse:
+  https://alexanderpeschkagit.github.io/flower-of-life-animator/remote/?steuerung=1&relay=1
+  (gleiche Herkunft wie die normale Pages-Version, eigene
+  Presets sind dort da; Updates ohne Download).
+- Output bleibt lokal im SpoutBrowser (eingebettete App,
+  Sender-Fix 1280x800).
+- Notfall ohne Internet/Online-Adresse:
+  start-flower-phase0-lokal.bat öffnet die lokale Steuerung
+  (dort nur mitgelieferte Presets).
