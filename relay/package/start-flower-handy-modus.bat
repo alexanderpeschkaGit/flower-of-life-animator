@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-title Flower of Life Relay - Handy-Modus (ohne Desktop-Steuerung)
+title Flower of Life Relay - Phase 1.2 lokal TEST Handy-Modus (Schwarz/Alpha0)
 if not exist "flower-relay.exe" (
   echo flower-relay.exe fehlt in diesem Ordner.
   pause

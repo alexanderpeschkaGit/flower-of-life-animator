@@ -1,0 +1,86 @@
+Flower of Life Fernbedienung Phase 1.2 lokal - Bericht
+Stand: 2026-12-30. Lokal gebaut/getestet, nichts veroeffentlicht.
+Review + Branch-/remote/-Push macht Muse danach selbst.
+
+GEBAUT
+- Cover oben Desktop+Handy: Schwarz (0,0,0,255) / Alpha0
+  (0,0,0,0), fixer 2-s-Fade, Toggle/direkt umschalten,
+  Animation/AutoPlay dahinter weiter, nichts gespeichert,
+  frischer Output ohne Cover. Nur Fernbedienung.
+  Edge: 30-s-Karenz abgelaufen + AutoPlay uebernimmt =
+  Cover geht mit 2-s-Fade aus.
+- Alles schliessen oben rechts Desktop, Rueckfrage Ja/Nein
+  (Nein Fokus, Esc/aussen = Nein), nur Loopback-Desktop,
+  Relay beendet nur eigenen SpoutBrowser-Baum + sich selbst,
+  Handy getrennt, Resolume bleibt offen.
+- Handy-Wischen rauf/runter nur Vorschau-Fenster:
+  rauf Ueberrasch, runter Abbau->Aufbau nach Modus auch
+  bei Kippschalter aus. Rechts/links wie bisher.
+- 5 Mini-Farbpaletten AO alle Oberflaechen (Desktop
+  normal/Fullscreen/Fernbedienung, Handy, mobil Mehr,
+  Slim): Bernstein & Rose, Kupfer & Magenta, Kerzenlicht,
+  Abendrot, Mond & Gold. Warm, ohne Gruen (Hue-Gruenanteil
+  je Palette 0,00% gemessen). Farb-Wuerfel/Ueberrasch
+  (Mitwuerfeln) trifft ca. 20% eine Palette, nie dieselbe
+  zweimal hintereinander wenn aktiv.
+- Desktop-Vorschau Standard klein an (384x240), kompakte
+  Buttons; Handy schlanke Kopfzeile, keine Hinweiszeile,
+  Info-Popup per ⓘ.
+- Sanft-Paket A Partikel nur Live: Aufloese-Floor
+  clamp(Dauer*0,35, 90, 400) ms, 0 s sofort; Ring-Faktor
+  Low-Pass tau 80 ms exakt auf 1; Schwarm bei Preset-/
+  Farbwechsel 35% (Aufbau/Abbau behaelt Schwarm);
+  Bake-Budget Desktop adaptiv bis ~7 ms nur bei
+  Draw-p95-Luft, Handy 2,5 ms. Export/Alpha/HAP unveraendert.
+- Status-Ampeln statt Chips: Handy Verbunden-Gesamtampel
+  + Desktop-Ampel (gruen/gelb, kein Rot), Desktop
+  Output-/Handy-Ampeln, Info-Popup Relay/Output/Desktop
+  bzw. Handy/Audio live. FPS-Badge Desktop Buehne zeigt
+  Output-FPS auch bei Vorschau aus, nie im Spout-Bild.
+- Handy-Chips Aufbau/Abbau und AutoPlay sind Trigger,
+  gleicher Befehlsweg wie Buttons unten.
+- Cache-Spam-Fix: Desktop getrennte Hashes, volatile
+  Tempi debounced (Ruhe 2 s, max. 10 s); Relay Warnung
+  einmal pro Fehlerstrecke + Backoff 30 s + Entwarnung,
+  Rename-Fallback read-only/gesperrt, LOCALAPPDATA-
+  Fallback letzte Stufe. Y: ist lokale SSD (Korrektur
+  2026-12-30), keine Netzlaufwerk-Behauptung.
+
+TESTS (Headless-Chrome + Relay Linux-Binary)
+- Relay-Protokoll: 38 bestanden, 2 uebersprungen, OSC 54.
+- Browser-Probe: 35 bestanden.
+- Zwei-Steuerungen: 35 bestanden.
+- Cover-Pixel Schwarz 255 / Alpha0 0 Zentrum+Ecke in
+  beiden Praesentationen; Fade intern fix 2000 ms
+  (Klick-bis-fertig-Meldung ca. 3,5 s inkl. Polling).
+- Paletten Hue-Gruenanteil 0,00% je Palette.
+- Sanft Draw-p95 Headless ca. 55 ms (Last), vorher/
+  nachher praktisch gleich; echtes FPS-Gefuehl nur PC.
+
+PAKET
+- phase12-schwarz-alpha0-test.zip separat.
+- phase1-relay.zip unveraendert (1.1-Rueckfall),
+  MD5 6589c043c70d143d0d60deb3c79b2fbf.
+- publish/remote/index.html byte-identisch zum
+  getesteten repo/index.html bereitgelegt.
+- Root-App main unveraendert, nichts gepusht.
+
+NUR ALEXANDERS PC/EDGE 40/RESOLUME BEWEIST
+- Resolume Add vs Alpha/Normal mit echtem Spout,
+  Sender 1280x800/FPS, Alles-schliessen drei Fenster
+  wirklich zu + Resolume offen, Handy-Gesten-Gefuehl,
+  Sanft-Gefuehl hoher Stagger, Cache-Warnung weg auf Y:.
+
+REVIEW-FIX (Desktop oben, 2026-12-30)
+- Cover-Zeile zwei kompakte Zeilen statt Overflow:
+  Zeile 1 Schwarz/Alpha0 + Alles schliessen rechts
+  abgesetzt, Zeile 2 Output-/Handy-Ampel. Label
+  "Output 2-s-Fade" entfernt (Tooltip/Bedienung bleibt).
+- Farbpaletten kleinere Swatches, eine Zeile (5/5).
+- Gemessen 1280 + 1500 px: alle Buttons innerhalb
+  des Panels, kein horizontales Overflow, Screenshots
+  desktop-cover(-1280).png +
+  desktop-shutdown-confirm(-1280).png.
+- Tests erneut: Browser-Probe 35, Zwei-Steuerungen 35
+  bestanden (erster Browser-Lauf Timeout an spaeter
+  Tempi-Stelle, Wiederholung gruen).

@@ -68,7 +68,7 @@ import (
 //go:embed app/index.html
 var embeddedApp []byte
 
-const relayVersion = "Phase 1.1 · Relay 1.1 · 2026-12-30"
+const relayVersion = "Phase 1.2 lokal · Relay 1.2 · 2026-12-30"
 const maxMessageBytes = 4 << 20 // Preset-Bundle + Snapshot passen locker
 const maxCacheBytes = 8 << 20   // Zwischenspeicher-Deckel gegen Missbrauch
 const maxTrustedDevices = 32
@@ -103,6 +103,8 @@ var cmdAddresses = map[string]string{
 	"remotePreset.apply":  "/fol/remotePreset/apply",
 	"output.config":       "/fol/output/config",
 	"output.preview":      "/fol/output/preview",
+	"cover.set":           "/fol/output/cover",
+	"color.palette":       "/fol/color/palette",
 	"trigger":             "/fol/trigger",
 	"surprise":            "/fol/surprise",
 	"transition.length":   "/fol/transition/length",
@@ -117,6 +119,7 @@ var cmdAddresses = map[string]string{
 	"trust.request":       "/fol/relay/trust/request",
 	"trust.revokeAll":     "/fol/relay/trust/revokeAll",
 	"phone.disconnectAll": "/fol/relay/phone/disconnectAll",
+	"relay.shutdown":      "/fol/relay/shutdown",
 }
 
 var kindAddresses = map[string]string{
@@ -224,7 +227,49 @@ func atomicWriteJSON(path string, v interface{}) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err == nil {
+		return nil
+	}
+	// Windows-robust (read-only/gesperrtes Ziel, z. B.
+	// Read-only-Attribut, zweiter Prozess, Virenscanner):
+	// Read-only-Attribut entfernen, Ziel loeschen, erneut
+	// Rename; sonst direkt schreiben. tmp aufraeumen.
+	_ = os.Chmod(path, 0o600)
+	_ = os.Remove(path)
+	if err := os.Rename(tmp, path); err == nil {
+		return nil
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	_ = os.Remove(tmp)
+	return nil
+}
+
+// dirWritable prueft echte Schreibbarkeit (Probe-Datei).
+func dirWritable(dir string) bool {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false
+	}
+	probe := filepath.Join(dir, ".flower-relay-write-probe")
+	if err := os.WriteFile(probe, []byte("ok"), 0o600); err != nil {
+		return false
+	}
+	_ = os.Remove(probe)
+	return true
+}
+
+// fallbackStateDir: %LOCALAPPDATA%\FlowerRelay (Windows),
+// sonst ~/.flower-relay.
+func fallbackStateDir() string {
+	if v := os.Getenv("LOCALAPPDATA"); v != "" {
+		return filepath.Join(v, "FlowerRelay")
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".flower-relay")
+	}
+	return ""
 }
 
 // loadJSONFile liest eine Persistenz-Datei. Fehlt sie: ok=false
@@ -348,12 +393,27 @@ type relay struct {
 
 	cacheMu sync.Mutex
 	cache   cacheData
+	// Schreibfehler nicht spammen: eine Warnung pro
+	// Fehlerstrecke, Retry-Backoff 30 s, Entwarnung.
+	cacheWriteFailing    bool
+	cacheWriteSuppressed int
+	cacheWriteLastTry    time.Time
+	cacheWriteLastErr    error
 
 	trustMu     sync.Mutex
 	trustHashes []string
 
 	authMu    sync.Mutex
 	authFails map[string]*authState
+
+	// Phase 1.2 „Alles schließen“: nur der von diesem Relay
+	// gestartete SpoutBrowser-Child wird beendet (nie
+	// pauschal Chrome/SpoutBrowser). httpSrv wird in main
+	// gesetzt, bevor Serve startet.
+	childMu      sync.Mutex
+	spoutCmd     *exec.Cmd
+	httpSrv      *http.Server
+	shutdownOnce sync.Once
 }
 
 func (r *relay) cachePath() string {
@@ -741,10 +801,35 @@ func (r *relay) handleCache(from *client, msg map[string]interface{},
 	}
 	next.CachedAt = time.Now().Format(time.RFC3339)
 	r.cache = next
-	err := atomicWriteJSON(r.cachePath(), r.cache)
+	var err error
+	nowT := time.Now()
+	if r.cacheWriteFailing &&
+		nowT.Sub(r.cacheWriteLastTry) < 30*time.Second {
+		// Backoff: RAM-Cache arbeitet weiter, kein
+		// Schreibversuch/Warnung pro Empfang.
+		r.cacheWriteSuppressed++
+		err = r.cacheWriteLastErr
+	} else {
+		r.cacheWriteLastTry = nowT
+		err = atomicWriteJSON(r.cachePath(), r.cache)
+		if err != nil {
+			if !r.cacheWriteFailing {
+				fmt.Println("WARNUNG: Zwischenspeicher konnte nicht geschrieben werden (weitere Warnungen unterdrueckt, Retry alle 30 s):", err)
+			} else {
+				r.cacheWriteSuppressed++
+			}
+			r.cacheWriteFailing = true
+			r.cacheWriteLastErr = err
+		} else if r.cacheWriteFailing {
+			fmt.Printf("Zwischenspeicher wieder schreibbar (%d Warnungen unterdrueckt).\n",
+				r.cacheWriteSuppressed)
+			r.cacheWriteFailing = false
+			r.cacheWriteSuppressed = 0
+			r.cacheWriteLastErr = nil
+		}
+	}
 	r.cacheMu.Unlock()
 	if err != nil {
-		fmt.Println("WARNUNG: Zwischenspeicher konnte nicht geschrieben werden:", err)
 		ack["ok"] = false
 		ack["error"] = "Datei nicht schreibbar: " + err.Error()
 	} else {
@@ -846,9 +931,53 @@ func (r *relay) handleRelayCmd(from *client, msg map[string]interface{}) {
 		reply["disconnectedPhones"] = disconnected
 		from.enqueue(marshalMsg(reply), false)
 		fmt.Printf("%d Handy(s) getrennt (Desktop-Befehl).\n", disconnected)
+	case "relay.shutdown":
+		// „⏻ Alles schließen“ (Phase 1.2): nur die
+		// Loopback-Desktop-Rolle erreicht diesen Zweig
+		// (Handy/Output fallen oben in droppedInvalid).
+		// Asynchron, damit die Lese-Schleife des Desktops
+		// nicht blockiert, während wir alle trennen.
+		go r.shutdownAll()
 	default:
 		r.droppedInvalid.Add(1)
 	}
+}
+
+// shutdownAll beendet Relay + eigenen SpoutBrowser-Child
+// nach Desktop-Befehl. Reihenfolge: alle Steuerungen und
+// den Output benachrichtigen (relay.shutdown), kurz
+// flush-en lassen, dann nur den eigenen Child-Prozessbaum
+// beenden, alle Verbindungen schließen, HTTP-Listener
+// schließen. Danach kehrt Serve in main zurück und der
+// Prozess endet mit Code 0. Resolume und fremde Chrome-/
+// SpoutBrowser-Prozesse bleiben unangetastet; das
+// Desktop-Fenster schließt sich selbst (window.close)
+// oder meldet ehrlich, dass es manuell zu schließen ist.
+func (r *relay) shutdownAll() {
+	r.shutdownOnce.Do(func() {
+		fmt.Println("Alles schließen (Desktop-Befehl): Relay, Output und Steuerung werden beendet. Resolume bleibt offen.")
+		msg := r.relayEvent("relay.shutdown")
+		msg["address"] = "/fol/relay/shutdown"
+		msg["reason"] = "desktop"
+		payload := marshalMsg(msg)
+		for _, c := range r.snapshotClients() {
+			c.enqueue(payload, false)
+		}
+		time.Sleep(400 * time.Millisecond)
+		r.childMu.Lock()
+		cmd := r.spoutCmd
+		r.childMu.Unlock()
+		killChildTree(cmd)
+		for _, c := range r.snapshotClients() {
+			c.close()
+		}
+		r.childMu.Lock()
+		srv := r.httpSrv
+		r.childMu.Unlock()
+		if srv != nil {
+			_ = srv.Close()
+		}
+	})
 }
 
 func (r *relay) disconnectPhones() int {
@@ -1632,7 +1761,7 @@ func findChrome() string {
 // launch startet Output (immer) und, falls withControl,
 // die Desktop-Steuerung in Chrome. Handy-Modus: nur Output,
 // kein Chrome-Fenster (Pairing-Code steht im Statusfenster).
-func launch(exeDir string, port int, presentation, spoutPath, chromePath string, localControl, withControl bool) {
+func (r *relay) launch(exeDir string, port int, presentation, spoutPath, chromePath string, localControl, withControl bool) {
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	outputURL := base + "/?output=1&relay=1&w=1280&h=800"
 	if presentation == "alpha" {
@@ -1669,10 +1798,16 @@ func launch(exeDir string, port int, presentation, spoutPath, chromePath string,
 			"--cache-path=cache-flower-of-life",
 			"--url="+outputURL)
 		cmd.Dir = filepath.Dir(spoutPath)
+		prepareChild(cmd)
 		if err := cmd.Start(); err != nil {
 			fmt.Println("SpoutBrowser-Start fehlgeschlagen:", err)
 		} else {
 			fmt.Println("SpoutBrowser-Output gestartet, Fenster wird auf exakt 1280x800 gesetzt (nicht bedienen).")
+			// Nur dieser eigene Child darf bei „Alles
+			// schließen“ beendet werden.
+			r.childMu.Lock()
+			r.spoutCmd = cmd
+			r.childMu.Unlock()
 			go fitSpoutWindow(cmd.Process.Pid, 1280, 800)
 		}
 	} else {
@@ -1778,8 +1913,15 @@ func main() {
 	if stateDir == "" {
 		stateDir = exeDir
 	}
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
-		fmt.Println("WARNUNG: state-dir nicht anlegbar:", err)
+	if !dirWritable(stateDir) {
+		fb := fallbackStateDir()
+		if fb != "" && fb != stateDir && dirWritable(fb) {
+			fmt.Printf("Hinweis: Ordner %s nicht beschreibbar - Zwischenspeicher/Vertrauen in %s. \n",
+				stateDir, fb)
+			stateDir = fb
+		} else {
+			fmt.Println("WARNUNG: state-dir nicht beschreibbar:", stateDir)
+		}
 	}
 
 	app := embeddedApp
@@ -1935,10 +2077,13 @@ func main() {
 	fmt.Println("--------------------------------------------------")
 
 	if effectiveMode != "none" {
-		go launch(exeDir, *port, *presentation, *spoutPath, *chromePath,
+		go r.launch(exeDir, *port, *presentation, *spoutPath, *chromePath,
 			*localControl, effectiveMode == "desktop")
 	}
 	srv := &http.Server{Handler: mux}
+	r.childMu.Lock()
+	r.httpSrv = srv
+	r.childMu.Unlock()
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Println("Relay-Fehler:", err)
 		os.Exit(1)

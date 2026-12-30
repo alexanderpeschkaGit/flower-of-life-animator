@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-title Flower of Life Relay - Phase 1 (/remote/, nach Veroeffentlichung)
+title NICHT FUER PHASE-1.2-TEST - /remote/ ist Phase 1.1 ohne Schwarz/Alpha0
 if not exist "flower-relay.exe" (
   echo flower-relay.exe fehlt in diesem Ordner.
   pause
@@ -14,10 +14,10 @@ if not exist "SpoutBrowser.exe" (
   exit /b 1
 )
 echo Altes Relay-Fenster und alten SpoutBrowser vorher schliessen.
-echo Wie start-flower-phase1.bat, aber Desktop-Steuerung von
-echo der /remote/-Adresse (eigene Presets ohne Import). Erst
-echo benutzen, wenn Phase 1 dort veroeffentlicht ist, sonst
-echo fehlen Handy-Panel und Spiegelung (Versionswarnung).
+echo ACHTUNG: /remote/ ist Phase 1.1 OHNE die neuen
+echo Schwarz/Alpha0-Buttons. Fuer den Phase-1.2-Test
+echo start-flower-phase1.bat (lokal) benutzen.
+echo Diese Datei erst wieder nach Veroeffentlichung von 1.2.
 echo Handy verbinden: QR-Code in Panel 11 scannen.
 echo Windows-Firewall kann fragen: nur "Privates Netzwerk"
 echo erlauben, nicht "Oeffentliches Netzwerk".

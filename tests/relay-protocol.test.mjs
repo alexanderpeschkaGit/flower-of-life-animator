@@ -10,7 +10,7 @@
 //   RELAY_TEST_LAN_IP=192.168.99.1 RELAY_BIN=/tmp/flower-relay-linux
 //   node tests/relay-protocol.test.mjs'
 import { spawn } from "node:child_process";
-import { readFileSync, readdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, mkdtempSync, writeFileSync, existsSync, chmodSync } from "node:fs";
 import { tmpdir, networkInterfaces } from "node:os";
 import { createHash } from "node:crypto";
 import net from "node:net";
@@ -288,6 +288,22 @@ try {
   }
   ok("relaySeq ueber Befehlsfolge strikt monoton");
 
+  // Phase 1.2 Cover: cover.set Handy -> Output + Spiegel
+  // Desktop, Adresse /fol/output/cover, kein Echo.
+  mOut = output.mark(); mDesk = desktop.mark(); mPhone = phone.mark();
+  phone.send({ kind: "cmd",
+    cmd: { type: "cover.set", mode: "alpha0" } });
+  const cov = await output.waitFor(
+    m => m.cmd?.type === "cover.set", "cover.set", mOut);
+  assert.equal(cov.address, "/fol/output/cover");
+  assert.equal(cov.cmd.mode, "alpha0");
+  assert.equal(cov.origin.role, "phone");
+  await desktop.waitFor(m => m.cmd?.type === "cover.set",
+    "Cover-Spiegel an Desktop", mDesk);
+  await phone.expectNone(m => m.cmd?.type === "cover.set",
+    "Cover-Echo ans Handy", mPhone);
+  ok("Cover cover.set Handy -> Output + Spiegel Desktop, /fol/output/cover");
+
   // --- Audio nur Desktop -> Output ---
   mOut = output.mark(); mPhone = phone.mark();
   desktop.send({ kind: "audio",
@@ -439,6 +455,27 @@ try {
   assert.equal(JSON.parse(readFileSync(
     stateA + "/flower-relay-cache.json", "utf8")).lock.speed, 55);
   ok("Alternative Cache-Form kind cache.lock + cache-Feld angenommen, gespeichert, normalisiert weitergeleitet");
+
+  // Cache-Spam-Fix: read-only Zieldatei + Strom volatiler
+  // Updates -> Rename-Fallback schreibt, keine Warnungsflut.
+  chmodSync(stateA + "/flower-relay-cache.json", 0o444);
+  mDesk = desktop.mark();
+  for (let i = 0; i < 20; i++) {
+    desktop.send({ kind: "cache", cmd: { type: "cache.lock" },
+      lock: { locked: true, speed: 50 + i, radio: 50 } });
+  }
+  await desktop.waitFor(m => m.kind === "relay.cache" &&
+    m.what === "cache.lock" && m.ok, "Cache-Strom Ack", mDesk);
+  await sleep(600);
+  const cacheStream = JSON.parse(readFileSync(
+    stateA + "/flower-relay-cache.json", "utf8"));
+  assert.equal(cacheStream.lock.speed, 69,
+    "finaler Stand trotz read-only Datei");
+  const warnCount = (relayA.out.match(
+    /Zwischenspeicher konnte nicht geschrieben/g) || []).length;
+  assert.ok(warnCount <= 1, "max. eine Warnung: " + warnCount);
+  ok("Cache-Strom read-only Ziel: Fallback schreibt, Warnungen " +
+     warnCount);
 
   // --- Vertrauen: trust.request, Reconnect mit trust ---
   mDesk = desktop.mark(); mPhone = phone.mark();
@@ -702,6 +739,75 @@ try {
     Math.round(deadClosed / 1000) + " s geschlossen");
   phoneD.close(); deskD.close();
   await stopRelay(relayD);
+
+  // --- Phase 1.2 „Alles schließen“: nur Desktop darf ---
+  // Relay im Handy-Modus startet nur den (Test-)SpoutBrowser-
+  // Child, kein Chrome. Test-Child schreibt seine PID und
+  // haelt einen eigenen Sleep-Child (Prozessbaum).
+  const PORT_E = 18769;
+  const stateE = mkdtempSync(tmpdir() + "/fol-relay-e-");
+  const childPidFile = stateE + "/child.pid";
+  const childScript = stateE + "/fake-spoutbrowser.sh";
+  writeFileSync(childScript,
+    "#!/bin/sh\necho $$ > " + childPidFile + "\nsleep 60 &\nwait\n",
+    { mode: 0o755 });
+  const relayE = spawn(BIN,
+    ["-mode", "handy", "-lan", "-port", String(PORT_E),
+     "-state-dir", stateE, "-app-file", APP_FILE,
+     "-token", TOKEN, "-code", CODE,
+     "-spoutbrowser", childScript, "-presentation", "black"],
+    { stdio: ["ignore", "pipe", "pipe"] });
+  procs.push(relayE);
+  relayE.out = "";
+  relayE.stdout.on("data", d => { relayE.out += d; });
+  relayE.stderr.on("data", d => { relayE.out += d; });
+  await waitHealth(PORT_E);
+  for (let i = 0; i < 40 && !existsSync(childPidFile); i++)
+    await sleep(150);
+  assert.ok(existsSync(childPidFile), "Test-Child muss laufen");
+  const childPid = Number(readFileSync(childPidFile, "utf8").trim());
+  assert.ok(childPid > 0);
+  const baseE = `http://127.0.0.1:${PORT_E}`;
+  const deskE = client(baseE, "desktop", "desktop-e");
+  const outE = client(baseE, "output", "output-e");
+  const phoneE = client(baseE, "phone", "phone-e",
+    "&token=" + TOKEN);
+  await Promise.all([deskE.open(), outE.open(), phoneE.open()]);
+  await deskE.waitFor(m => m.kind === "relay.hello", "hello E");
+  // Handy darf Shutdown NICHT ausloesen.
+  const mE = deskE.mark();
+  phoneE.send({ kind: "relay.cmd", type: "relay.shutdown",
+    cmd: { type: "relay.shutdown" } });
+  await deskE.expectNone(m => m.kind === "relay.shutdown",
+    "Handy-Shutdown darf nichts ausloesen", mE, 500);
+  assert.ok((await fetch(baseE + "/healthz")).ok,
+    "Relay muss nach Handy-Shutdown-Versuch weiterlaufen");
+  ok("Alles schließen: Handy-Rolle kann Shutdown nicht auslösen, Relay läuft weiter");
+  // Desktop loest aus: alle benachrichtigt, Child-Baum tot,
+  // Listener zu, Relay-Exit 0.
+  deskE.send({ kind: "relay.cmd", type: "relay.shutdown",
+    cmd: { type: "relay.shutdown" } });
+  const shut = await deskE.waitFor(
+    m => m.kind === "relay.shutdown", "Shutdown-Bestaetigung");
+  assert.equal(shut.address, "/fol/relay/shutdown");
+  await phoneE.waitFor(m => m.kind === "relay.shutdown",
+    "Handy wird benachrichtigt");
+  await outE.waitFor(m => m.kind === "relay.shutdown",
+    "Output wird benachrichtigt");
+  const relayExit = await Promise.race([
+    new Promise(r => relayE.once("exit", r)),
+    sleep(6000).then(() => "timeout"),
+  ]);
+  assert.equal(relayExit, 0, "Relay muss mit Exit 0 enden");
+  let childAlive = true;
+  try { process.kill(childPid, 0); } catch { childAlive = false; }
+  assert.equal(childAlive, false,
+    "eigener SpoutBrowser-Test-Child muss beendet sein");
+  let listenerOpen = true;
+  try { await fetch(baseE + "/healthz"); }
+  catch { listenerOpen = false; }
+  assert.equal(listenerOpen, false, "Listener muss geschlossen sein");
+  ok("Alles schließen: Desktop-Shutdown benachrichtigt alle, beendet eigenen Child-Baum + Relay (Exit 0), Listener zu");
 
   // OSC-Tabellen in Go und Doku muessen gleich sein.
   const root = new URL("..", import.meta.url).pathname;

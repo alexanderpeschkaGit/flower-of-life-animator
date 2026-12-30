@@ -1,0 +1,237 @@
+Flower of Life – Fernbedienung Phase 1.2 LOKAL: Testanleitung
+==============================================================
+Stand 2026-12-30. Neu: 5 Mini-Farbpaletten (warm, ohne
+Grün) an Handy- und Desktop-Vorschau, Desktop-Vorschau
+Standard klein an, kleine Buttons „● Schwarz“ und „α0“
+oben in der Desktop-Steuerung (Live-Bar, beim Handy-Status)
+und oben in der Handy-Statuszeile, dazu „⏻ Alles schließen“
+oben rechts in der Desktop-Steuerung und Wischen rauf/runter
+auf dem Handy-Vorschau-Fenster (rauf = Überrasch mich,
+runter = Abbau → Aufbau nach Modus). Die Cover-Buttons
+decken den Output mit
+fixem 2-Sekunden-Fade ab: ● Schwarz = deckend schwarz
+(Alpha 255), α0 = komplett transparent (Alpha 0). Aktiven
+Button erneut drücken = aus (2-s-Fade zurück ins Bild),
+anderer Button schaltet direkt um. Animation und AutoPlay
+laufen dahinter weiter, Preset/Einstellungen bleiben.
+
+WICHTIG: NUR LOKAL TESTEN
+- Für diesen Test die LOKALE Startdatei benutzen:
+  start-flower-phase1.bat (Desktop + Handy) bzw.
+  start-flower-handy-modus.bat (nur Handy).
+- NICHT die /remote/-Adresse und NICHT
+  start-flower-phase1-remote.bat benutzen: Dort bleibt
+  Phase 1.1 OHNE die neuen Buttons, bis du 1.2 nach
+  deinem Test freigibst.
+- Alte flower-relay.exe und altes Relay-Fenster schließen,
+  neue flower-relay.exe aus diesem Paket in den
+  SpoutBrowser-Ordner kopieren (alte ersetzen). Das alte
+  Relay serviert sonst die alte Handy-Seite ohne Buttons.
+- Rückfall: Das Phase-1.1-Paket (phase1-relay.zip) bleibt
+  unverändert. Geht etwas schief: alles schließen, alte
+  EXE + Startdatei aus dem 1.1-Paket zurückkopieren,
+  wie bisher starten. Deine Presets sind davon nicht
+  betroffen (Cover wird nirgends gespeichert).
+- Erkennungszeichen, dass 1.2 läuft: oben in der
+  Steuerung stehen „● Schwarz“ und „α0“ neben dem
+  Handy-Status; am Handy stehen sie oben in der
+  Statuszeile. Fehlen sie, läuft noch 1.1 (falsche
+  Adresse oder alte EXE).
+
+VORBEREITUNG (wie Phase 1.1)
+- Altes Relay-Fenster und alten SpoutBrowser schließen.
+- Dateien aus diesem Paket in den SpoutBrowser-Ordner
+  kopieren (flower-relay.exe + .bat-Dateien).
+- Windows-Firewall: nur „Privates Netzwerk“ erlauben.
+- Handy und PC im selben WLAN (sonst Hotspot, wie bisher).
+- Eigene Presets in der lokalen Steuerung: wie in
+  TESTANLEITUNG-PHASE1.txt (einmaliger Bundle-Import),
+  falls noch nicht geschehen. Die lokale Adresse sieht
+  deine Pages-Presets nicht – sie sind nicht weg.
+
+TEST 1: DESKTOP + RESOLUME
+1. start-flower-phase1.bat doppelklicken. Relay-Fenster
+   offen lassen. SpoutBrowser startet den Output, Chrome
+   öffnet die lokale Desktop-Steuerung.
+2. Resolume: Sender exakt 1280x800, Bild wie bisher
+   (Alpha: Hintergrund sichtbar, kein schwarzer Kasten),
+   flüssig. Darunter eine helle Ebene legen, damit du
+   Schwarz vs. Transparent sicher siehst.
+3. In der Steuerung oben „● Schwarz“ klicken:
+   - Mit Resolume-Blend Alpha/Normal: Das Bild fadet in
+     2 s zu deckendem Schwarz, auch die helle Ebene
+     darunter verschwindet. Button ist markiert.
+   - Mit Blend Add: Nur die Flower fadet weg, die helle
+     Ebene darunter bleibt sichtbar (Schwarz addiert
+     nichts – das ist richtig so, kein Fehler).
+4. „α0“ klicken (direktes Umschalten): 2-s-Fade, danach
+   ist der Output komplett transparent – helle Ebene
+   darunter sichtbar, keine Flower, kein schwarzer
+   Kasten. α0-Button markiert, Schwarz nicht mehr.
+5. „α0“ erneut klicken: 2-s-Fade zurück ins laufende
+   Bild. Die Animation muss dahinter weitergelaufen
+   sein (nicht eingefroren, kein Preset-Sprung).
+6. AutoPlay starten, dann „● Schwarz“: AutoPlay läuft
+   dahinter weiter (Presetwechsel-Zeit läuft). Cover
+   aus: Du landest im aktuell laufenden Preset.
+7. Vorschau in Panel 11 einschalten, Cover an/aus:
+   Die Vorschau muss schwarz werden bzw. wieder das
+   Bild zeigen. (In der Vorschau sehen Schwarz und
+   α0 beide schwarz aus – der markierte Button zeigt,
+   welches aktiv ist.)
+
+TEST 2: HANDY
+8. QR-Code in Panel 11 scannen. Oben in der
+   Statuszeile stehen „● Schwarz“ und „α0“ (klein).
+9. Am Handy „● Schwarz“ tippen: Output fadet zu
+   Schwarz, am Desktop ist der Schwarz-Button
+   markiert und oben steht „Handy aktiv · zuletzt:
+   ● Schwarz an …“.
+10. Am Desktop „α0“ klicken: Handy-Button folgt sofort.
+    Am Handy α0 erneut tippen: Cover aus, Desktop folgt.
+11. Handy-Bildschirm sperren/entsperren, während ein
+    Cover aktiv ist: Nach dem Reconnect muss derselbe
+    Button markiert sein, kein Preset-Sprung.
+12. Edge-Fall: Cover an, Handy-WLAN aus. Am Desktop
+    läuft der 30-s-Countdown. Nichts drücken: Nach
+    30 s startet AutoPlay UND das Cover geht mit
+    2-s-Fade aus (Show sichtbar weiter). Das ist so
+    entschieden – bitte bestätigen, ob sich das live
+    richtig anfühlt.
+
+TEST 3: HANDY-WISCHEN RAUF/RUNTER (Vorschau-Fenster)
+13. Auf dem festen Vorschau-Fenster (Vorschau an oder
+    aus, egal) nach oben wischen: „Überrasch mich“
+    läuft im Output. Nach unten wischen: Abbau, dann
+    Aufbau nach Auto-Aufbau-Modus mit Vorlauf.
+14. Auto-Aufbau-Kippschalter AUS stellen (Mehr bzw.
+    Desktop) und nochmal auf dem Vorschau-Fenster
+    runter wischen: Modus + Vorlauf müssen trotzdem
+    gelten (wie in der ursprünglichen Handyversion).
+15. Außerhalb des Vorschau-Fensters vertikal wischen:
+    Die Seite scrollt normal, es löst nichts aus.
+    Rechts/links wischen wechselt weiter Presets
+    (rechts nächstes, links vorheriges).
+
+TEST 4: ⏻ ALLES SCHLIEßEN (Desktop, oben rechts)
+16. Resolume offen lassen. Oben rechts in der
+    Steuerung „⏻ Alles schließen“ klicken: Kleine
+    Rückfrage erscheint (drei Fenster + Handy-
+    Trennung, Resolume bleibt offen). „Nein“ ist
+    vorausgewählt. Nein klicken (oder Esc, oder
+    daneben klicken): Nichts darf schließen.
+17. Nochmal „⏻ Alles schließen“, dann „Ja, alle drei
+    schließen“: Desktop-Steuerung, SpoutBrowser-
+    Output und Relay-Fenster schließen sich, das
+    Handy wird getrennt (Meldung am Handy), Resolume
+    bleibt offen und unangetastet. Schließt sich das
+    Chrome-Fenster nicht von selbst, muss ehrlich
+    dastehen: „Relay und Output sind geschlossen —
+    dieses Fenster bitte manuell schließen.“
+18. Danach normal neu starten (start-flower-phase1.bat):
+    Alles kommt wie bisher hoch, Presets da, kein
+    Cover aktiv.
+
+TEST 5: FARBPALETTEN + VORSCHAU-STANDARD
+19. Desktop-Vorschau muss ab Start klein an sein
+    (Panel 11, „👁 Vorschau klein“ markiert, Bild auf
+    der Bühne). „Voll“ = Vollauflösung, erneut klicken
+    = aus; Steuerung neu laden = wieder klein an.
+    Handy-Vorschau bleibt Standard aus.
+20. Unter dem Handy-Vorschau-Fenster und oben in der
+    Desktop-Steuerung: 5 Farb-Swatches. Am Handy eine
+    antippen (z. B. Abendrot): Output wechselt weich
+    in der Übergangszeit, Desktop-Swatch markiert
+    synchron. Am Desktop eine andere (z. B. Mond &
+    Gold): Handy folgt. Kein Grün in den Paletten,
+    Überlappungen Orange/Rosa/Magenta/warmes Weiß.
+21. Preset mit Palette speichern, andere Palette
+    wählen, Preset laden: Farben + Markierung kommen
+    zurück. Farb-Würfel löscht die Markierung.
+
+TEST 6: SANFT-PAKET A + KOMPAKTE VORSCHAU
+22. Presetwechsel mit hohem Stagger (z. B. 90 %) und
+    2 s Übergangszeit: Blütenblatt-Partikel sollen
+    sanft nachsetzen statt sprunghaft/poppend, späte
+    Ringe nicht mehr hart auftauchen. Aufbau/Abbau
+    behält den Schwarm-Charakter. Ruhebild wie bisher.
+23. Handy: Vorschau-Kopfzeile schlank, keine
+    Hinweiszeile unter dem Fenster; ⓘ tippen zeigt
+    die Wisch-Erklärung als Popup, ✕/daneben schließt.
+
+TEST 7: PALETTEN AO + WÜRFEL
+24. Paletten gibt es überall: Desktop normal
+    (Farbpanel), Fullscreen-Farbmenü, Fernbedienung
+    oben, Handy unter Vorschau, mobile Version
+    (Mehr → Farbpresets), Slim bei den Reglern.
+    Markierung überall gleich.
+25. Farb-Würfel öfter drücken: ca. jeder fünfte Wurf
+    trifft eine der 5 Paletten (Status nennt sie,
+    Swatch markiert), nie dieselbe zweimal
+    hintereinander. Gilt auch für Überrasch mich
+    mit Farben mitwürfeln.
+
+TEST 8: STATUS-AMPELN + FPS-BADGE
+26. Handy: „Verbunden“-Ampel + Desktop-Ampel daneben,
+    keine Chips mehr. Ampel antippen: Popup mit
+    Relay/Output/Desktop/Audio und Bedeutung,
+    ✕/daneben schließt. Desktop weg = Desktop-Ampel
+    gelb (kein Rot).
+27. Desktop: Output-/Handy-Ampeln oben neben
+    ● Schwarz/α0, Klick = gleiches Popup. FPS-Badge
+    oben rechts im Bühnenbereich zeigt „Output XX fps“
+    auch bei Vorschau aus; Output schließen =
+    „Output – fps“ und Output-Ampel gelb.
+
+TEST 9: STATUS-CHIPS ALS TRIGGER (Handy)
+28. „Aufbau an“/„Abbau (schwarz)“-Chip antippen:
+    schaltet um wie die Buttons unten. „AutoPlay
+    läuft/pausiert/aus“-Chip antippen: AutoPlay um.
+    Änderung vom Desktop aktualisiert beide Chips.
+
+CACHE-WARNUNG (Access denied beim Rename): Ursache
+eher schreibgeschützte/gesperrte Zieldatei (Read-only-
+Attribut aus Zip/Kopie, zweiter Relay-Prozess,
+Virenscanner). Fix in dieser Version: deutlich
+seltener senden, Warnung nur einmal, Rename-Fallback.
+Alte flower-relay-cache.json darf gelöscht werden -
+Desktop ist Quelle, Datei wird neu erzeugt. Nur ein
+Relay-Prozess gleichzeitig. Ist der Exe-Ordner gar
+nicht beschreibbar, nutzt das Relay als letzte Stufe
+%LOCALAPPDATA%\FlowerRelay und sagt das im Fenster.
+Relay-Ordner auf C: ist nur eine Option, keine
+Ursachen-Behauptung.
+
+TEST 10: NUR HANDY (optional, wie Phase 1.1)
+29. Alles schließen, start-flower-handy-modus.bat.
+    Handy verbinden (vertraut automatisch oder
+    Notfall-Code aus dem Relay-Fenster). Schwarz/α0
+    müssen auch ohne Desktop gehen.
+
+WENN ETWAS NICHT GEHT
+- Buttons fehlen: falsche Adresse (/remote/ = 1.1)
+  oder alte flower-relay.exe. Lokale Startdatei +
+  neue EXE, Steuerung ggf. mit Strg+F5 neu laden.
+- Cover bleibt schwarz/transparent: aktiven Button
+  erneut drücken. Frischer Output-Start ist immer
+  ohne Cover (Relay/SpoutBrowser neu starten hilft
+  im Zweifel, Presets bleiben).
+- Versionswarnung in Panel 11: Desktop und Relay sind
+  verschiedene Stände – lokale Startdatei benutzen.
+- Sonst wie TESTANLEITUNG-PHASE1.txt (WLAN, Firewall,
+  Client-Isolation, Diagnose in „Mehr“).
+
+BITTE BERICHTEN
+- Sender weiterhin exakt 1280x800, FPS gefühlt wie bisher?
+- Wischen rauf/runter auf dem Vorschau-Fenster fühlt
+  sich richtig an, auch bei Kippschalter aus?
+- Schließen mit „⏻ Alles schließen“ wirklich alle
+  drei Fenster, bleibt Resolume offen?
+- Schwarz deckt bei Alpha/Normal wirklich alles ab?
+  α0 wirklich transparent, kein schwarzer Kasten?
+- 2-s-Fade fühlt sich richtig an (nicht zu lang/kurz)?
+- Buttons oben gut erreichbar, nicht zu groß/klein
+  (Handy + Desktop)?
+- Edge-Fall (Punkt 12) live so gewollt?
+Danach entscheidest du: 1.2 veröffentlichen
+(Branch + /remote/) oder erst nachbessern.

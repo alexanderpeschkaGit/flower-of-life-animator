@@ -1,9 +1,13 @@
-# Flower of Life – Fernbedienungs-Protokoll (Phase 1.1)
+# Flower of Life – Fernbedienungs-Protokoll (Phase 1.2 lokal)
 
-Stand: 2026-12-30, Phase 1.1 (Desktop + Handy + Relay 1.1).
-Phase 1 ist auf Branch `remote-fernbedienung` und als
-`/remote/` veröffentlicht; Phase 1.1 wird vom Haupt-Agenten
-veröffentlicht (Paket enthält App + Relay passend).
+Stand: 2026-12-30, Phase 1.2 lokal (Desktop + Handy +
+Relay 1.2, „● Schwarz“ + „α0“). Phase 1.1 ist auf
+Branch `remote-fernbedienung` und als `/remote/`
+veröffentlicht; Phase 1.2 ist **nur lokal** gebaut und
+wird erst nach Alexanders Test veröffentlicht (Grill
+2026-12-30, Punkt 6b). Für den 1.2-Test die lokale
+Startdatei nutzen, nicht `/remote/` (dort bleibt 1.1
+ohne die neuen Buttons).
 
 ## Rollen und Wahrheit
 
@@ -104,7 +108,9 @@ Doppelzustellung, wenn beide Wege tragen.
   sofort ungültig; verbundene Handys bleiben, Vertrauen bleibt),
   `trust.revokeAll` (alle Hashes löschen **und** alle Handys
   sofort trennen, sonst bliebe ein widerrufenes Gerät bis zur
-  nächsten Trennung steuerfähig), `phone.disconnectAll`.
+  nächsten Trennung steuerfähig), `phone.disconnectAll`,
+  `relay.shutdown` (Phase 1.2 „⏻ Alles schließen“, siehe
+  unten; Handy/Output können das nie auslösen).
   Antworten: `relay.pairing` bzw. `relay.trust` mit aktuellem
   Stand, nur an den Desktop.
 - **Auth-Drosselung:** 10 fehlgeschlagene Handy-Auth-Versuche
@@ -139,6 +145,179 @@ Doppelzustellung, wenn beide Wege tragen.
 - **Würfel AO (alle Oberflächen):** kein
   Radiowellen-Burst/Kick mehr, Radiowellen-Tempo wird
   nur 30–100 gewürfelt; Tempo-Sperre unverändert.
+
+## Bedienung Phase 1.2 (Cover „● Schwarz“ / „α0“, lokal)
+
+- **Buttons:** klein, oben schnell erreichbar — Desktop-
+  Steuerung in der Live-Bar neben/unter dem Handy-Status,
+  Handy oben in der Statuszeile. Beschriftung „● Schwarz“
+  und „α0“, Tooltip/aria-Label mit voller Erklärung.
+  Nur Fernbedienung; öffentliche Version, Slim und
+  normale mobile Bühne zeigen/laden sie nicht. Keine Taste.
+- **Zustand:** Output ist Wahrheit, `cover =
+  none|black|alpha0` in Status- und State-Report
+  (`cover`, `coverFading`, `coverScale`, `coverAddAlpha`,
+  `coverFadeMs: 2000`). Befehl `cover.set` mit absolutem
+  `mode`; Toggle entscheidet die sendende Steuerung aus
+  ihrem Spiegel (aktiver Button erneut = `none`, anderer
+  Button = direkt umschalten). Beide Steuerungen dürfen
+  senden, letzter Befehl gewinnt, aktiver Button auf
+  beiden Geräten synchron, Reconnect übernimmt den
+  Output-Zustand. Desktop-„Handy aktiv · zuletzt …“ nennt
+  die Aktion. Output weg: Klick sendet ehrlich nichts
+  und markiert nichts.
+- **Fade:** immer fix 2000 ms (ein, aus, direktes
+  Umschalten, auch mitten im Fade ab dem aktuellen
+  Zwischenwert), unabhängig von der globalen
+  Übergangszeit. Interpolation in premultipliziertem
+  Raum über `final = scale·Live + (0,0,0,add)` mit
+  none=(1,0), black=(0,1), alpha0=(0,0) — keine Halos.
+  Final pixelgenau: Schwarz (0,0,0,255) deckend,
+  Alpha0 (0,0,0,0), in beiden Präsentationen
+  (Schwarz/Add und Alpha premultipliziert `bg=none`),
+  inklusive Letterbox/Ecken. Eigenes finales
+  Cover-Canvas nur während Cover/Fade; danach exakt der
+  bisherige Präsentationsweg.
+- **Dahinter:** Animation und AutoPlay laufen weiter,
+  Preset/Einstellungen unverändert, kein Auto-Aufbau.
+  Cover steht in keinem Preset, Fernbedienungs-Preset,
+  Snapshot oder Letztstand; frischer Output-Start =
+  `none`. Vorschau-Frames (Desktop + Handy) zeigen den
+  Cover-Zustand (JPEG: Schwarz und Alpha0 beide schwarz,
+  der aktive Button zeigt den Unterschied).
+- **Resolume:** Blend **Add** — ● Schwarz verdeckt
+  darunterliegende Layer nicht (Schwarz addiert nichts;
+  nur die Flower verschwindet, wie bei α0). Blend
+  **Alpha/Normal** — ● Schwarz deckt alles darunter ab,
+  α0 lässt es sichtbar.
+- **Edge:** Läuft die 30-s-Disconnect-Karenz ab und
+  AutoPlay übernimmt, geht ein aktives Cover mit
+  2-s-Fade aus, damit die Show sichtbar weiterläuft
+  (gleiche Logik beim 3-s-Fallback ohne Handy).
+
+## Bedienung Phase 1.2 („⏻ Alles schließen“ + Handy-Wischen rauf/runter, lokal)
+
+- **⏻ Alles schließen:** kleiner Button oben rechts in der
+  Desktop-Steuerung, deutlich abgesetzt von ● Schwarz/α0;
+  nicht am Handy, nicht öffentlich/Slim. Klick öffnet eine
+  kleine In-App-Rückfrage Ja/Nein (kein Browser-`confirm`):
+  Text nennt Desktop-Steuerung, SpoutBrowser-Output und
+  Relay-Fenster, Handy wird getrennt, Resolume bleibt
+  offen. Nein = Default-Fokus, Esc = Nein, Klick daneben
+  = Nein; Nein/Esc schließt nichts. Ja sendet
+  `kind:"relay.cmd"`, `cmd.type:"relay.shutdown"`
+  (`/fol/relay/shutdown`) — nur die Loopback-Desktop-Rolle
+  darf das, kein Shutdown über LAN/Handy. Das Relay
+  bestätigt mit `kind:"relay.shutdown"` an alle
+  Steuerungen + Output, beendet nur den von ihm
+  gestarteten SpoutBrowser-Prozess (Prozessbaum des
+  eigenen Childs, niemals pauschal Chrome/SpoutBrowser),
+  schließt Listener und alle Verbindungen und beendet
+  sich selbst (Exit 0). Die Desktop-Seite versucht danach
+  `window.close()`; verweigert Chrome das, meldet sie
+  ehrlich „Relay und Output sind geschlossen — dieses
+  Fenster bitte manuell schließen“. Relay nicht verbunden:
+  nichts wird gesendet, nichts vorgetäuscht. Das Handy
+  zeigt nur die Meldung, dass der Desktop alles
+  geschlossen hat (kein Button).
+- **Handy-Wischen rauf/runter:** nur auf dem festen
+  Vorschau-Fenster (`touch-action:none`, Vorschau an wie
+  aus, Interface slidet/scrollt nicht), wie in der
+  ursprünglichen Handyversion: rauf = Überrasch mich
+  (`surprise`), runter = Abbau → Aufbau nach
+  Auto-Aufbau-Modus mit Vorlauf
+  (`autobuild.execute` mit `source:"swipe-down"`,
+  Dekoration trägt Modus/Vorlauf; Modus gilt auch bei
+  Auto-Aufbau-Kippschalter aus, wie im Original).
+  Außerhalb des Vorschau-Fensters scrollt vertikal die
+  Seite normal; rechts/links = Preset weiter/zurück wie
+  bisher auf den erweiterten Flächen. Schwellen analog:
+  mind. 56 px, klare Dominanz (1,6×), Zeitlimit 900 ms;
+  diagonale Wischer lösen nichts Doppeltes aus.
+
+- **Mini-Farbpaletten (AO):** 5 Swatches je 3 Farbpunkte
+  unter dem Handy-Vorschau-Fenster und oben in der
+  Desktop-Steuerung (Name Tooltip/aria-Label, aktive
+  markiert): Bernstein & Rose (#FFC24D/#FF5E78/#8A5CFF,
+  Stärken 100/105/130), Kupfer & Magenta
+  (#FF8A3D/#FF3DA6/#4D6BFF, 100/105/135), Kerzenlicht
+  (#FFD9A0/#FF9E64/#E86A92, 95/100/110), Abendrot
+  (#FF6B35/#FF4D8D/#6C3DF5, 100/105/140), Mond & Gold
+  (#FFC65C/#9FB8FF/#C792FF, 100/115/120) — warm, ohne
+  Grün. Handy sendet `color.palette {id}`
+  (`/fol/color/palette`, Dekoration wie andere diskrete
+  Kommandos), Desktop wendet lokal an (Übergangs-Engine
+  sendet `preset.transition`). Weicher Übergang in der
+  globalen Übergangszeit, „Silber Gold Weiß“ wird weich
+  verlassen, Kanalfarben beider Triaden + Stärken
+  (zweite Triade 55 %), im Preset mitgespeichert.
+  Aktive Palette aus Kanalfarben abgeleitet, als
+  `colorPalette` in Status/State-Report, auf beiden
+  Geräten synchron; Würfel/Überrasch/Preset-Laden
+  setzt/löscht die Markierung korrekt.
+- **Desktop-Vorschau Standard klein an:** Relay-Modus
+  startet mit Vorschau 384×240 aktiv (Split-Button
+  „👁 Vorschau klein“ markiert, „Voll“ = Vollauflösung,
+  kompakt); Output noch nicht da → startet automatisch
+  bei Verbindung. Manuell Aus/Voll gilt für die Sitzung,
+  nächstes Laden wieder klein an. Handy-Vorschau bleibt
+  Standard aus (Batterie), Kopfzeile schlank einzeilig
+  („👁 Ein/Aus“), Hinweis eine Zeile.
+
+- **Paletten/Würfel AO (alle Oberflächen):** Mini-Palette
+  Desktop normal (Farbpanel) + Fullscreen-Farbmenü +
+  Desktop-Fernbedienung oben + Handy unter Vorschau +
+  mobile Standalone (Mehr → Farbpresets) + Slim bei den
+  Live-Reglern; gemeinsame Kernlogik, Markierung aus
+  gemeinsamem Zustand. Farb-Würfel (und Farbanteil von
+  Überrasch mich bei Mitwürfeln an) trifft mit ca. 20 %
+  eine kuratierte Palette statt Harmonie, nie dieselbe
+  zweimal hintereinander wenn aktiv; Status nennt sie.
+  ● Schwarz/α0 und ⏻ bleiben nur Fernbedienung.
+- **Status-Ampeln + FPS-Badge:** Handy „Verbunden“-
+  Gesamtampel (grün Relay+Output, gelb Relay ohne
+  Output, rot Relay weg) + Desktop-Ampel (grün/gelb,
+  kein Rot); Chips Output/Desktop/Audio entfernt.
+  Tipp/Klick öffnet Info-Popup Relay/Output/Desktop
+  bzw. Handy/Audio mit Bedeutung, live, ✕/daneben
+  schließt, kein Layout-Shift. Desktop spiegelbildlich
+  Output-/Handy-Ampeln oben. FPS-Badge im Bühnen-/
+  Vorschau-Bereich der Desktop-Steuerung zeigt
+  Output-Render-FPS (ca. 1×/s Status-Report, auch bei
+  Vorschau aus, „Output – fps“ wenn Output weg), nie
+  im Spout-Bild.
+- **Handy-Status-Chips als Trigger:** „Aufbau an“/
+  „Abbau (schwarz)“ und „AutoPlay läuft/pausiert/aus“
+  in der Handy-Statuszeile schalten per Tipp um,
+  exakt derselbe Befehlsweg wie die Buttons unten
+  (Dekoration, Pause-Semantik), Label/aria folgen dem
+  Output-Zustand auch bei Fremdänderung, Output weg =
+  ehrlich nichts senden.
+- **Cache-Spam-Fix:** Desktop sendet Bundle nur bei
+  Preset-/Slot-Änderung, RemotePresets nur bei deren
+  Änderung, Lock-Schloss/Herkunft sofort, volatile
+  Tempi debounced (Ruhe 2 s, max. alle 10 s, finaler
+  Stand kommt an). Relay: Schreibfehler-Warnung nur
+  einmal pro Fehlerstrecke + Retry-Backoff 30 s +
+  Entwarnung, RAM-Cache weiter, Ack ehrlich;
+  atomicWriteJSON Windows-robust (Read-only entfernen/
+  Ziel löschen/Rename, sonst direkt schreiben, tmp
+  aufräumen, auch Trust-Datei); Exe-Ordner nicht
+  beschreibbar → %LOCALAPPDATA%\FlowerRelay mit
+  Log-Zeile.
+- **Sanft-Paket A (Partikel, nur Live-Pfad):** Mindest-
+  Auflösezeit pro Ring `localDur = max(Dauer×(1−Spread),
+  clamp(Dauer×0,35, 90, 400) ms)`, 0 s bleibt sofort;
+  Ring-Faktor Low-Pass (tau 80 ms, exakt auf 1
+  einpendelnd, Ruhe pixelgleich); Schwarm-Trägheit bei
+  Preset-/Farbwechsel auf 35 % (Aufbau/Abbau behält
+  Schwarm); Bake-Budget im Übergang Desktop adaptiv bis
+  ~7 ms nur bei Draw-p95-Luft (Handy 2,5 ms).
+  Export/Alpha/HAP framegenau unverändert.
+- **Handy-Vorschau kompakt:** schlanke Kopfzeile
+  (Überschrift + „👁 Ein/Aus“ + ⓘ), keine Hinweiszeile
+  unter dem Fenster; ⓘ öffnet Popup mit Wisch-Erklärung
+  (✕/daneben schließt, kein Layout-Sprung).
 
 ## HTTP-Routen
 
@@ -291,7 +470,7 @@ bleibt Quelle, Relay ist Zwischenspeicher, kein zweiter Master.
 | `/fol/preset/saveResult` | Desktop bestätigt Speichern | Desktop → Handy(s) |
 | `/fol/build` | Aufbau `1` / Abbau `0` | Steuerung → Output |
 | `/fol/reset` | Reset auf Startwerte | Steuerung → Output |
-| `/fol/autobuild/execute` | Auto-Aufbau-Sequenz | Steuerung → Output |
+| `/fol/autobuild/execute` | Auto-Aufbau-Sequenz (Handy-Wischen runter: `source:"swipe-down"`, Modus+Vorlauf gelten auch bei Kippschalter aus) | Steuerung → Output |
 | `/fol/autoplay/start`, `/fol/autoplay/pause`, `/fol/autoplay/resume`, `/fol/autoplay/stop`, `/fol/autoplay/toggle` | AutoPlay | Steuerung → Output |
 | `/fol/param/batch` | kontinuierliche Parameter (löst nie einen Übergang neu aus) | Steuerung → Output + Spiegel |
 | `/fol/state/apply` | Zustand direkt anwenden (Undo/Automation) | Steuerung → Output |
@@ -305,15 +484,18 @@ bleibt Quelle, Relay ist Zwischenspeicher, kein zweiter Master.
 | `/fol/output/preview` | Vorschau an/aus, `cmd {on, full}` / Args `[on, full]` (`full=0` klein 384×240 ca. alle 700 ms, `full=1` Vollauflösung = echte Output-Auflösung, Standard 1280×800, ca. alle 1000 ms) | Steuerung → Output |
 | `/fol/output/previewFrame` | Vorschau-Bild `kind:"preview"` (JPEG-Data-URL, `full`, `w`, `h`, Preset, Sender-Viewport; droppable; `to` = Ziel-Client-ID für Vorschau pro Gerät, Handy nur klein) | Output → Steuerung(en) |
 | `/fol/output/config` | Auflösung/Darstellung (1280×800, Schwarz/Add oder Alpha) | Desktop → Output |
+| `/fol/output/cover` | Cover „● Schwarz“/„α0“: `cmd {type:"cover.set", mode:"none\|black\|alpha0"}`, Args `[mode]`, fix 2000 ms Fade, Output meldet `cover` in Status/Report | Steuerung → Output + Spiegel |
 | `/fol/audio/levels` | Bass/Mid/High/Transient, nur Pegel | Desktop → Output |
 | `/fol/trigger` | Radio-/Kick-Trigger | Steuerung → Output |
 | `/fol/surprise` | Überrasch mich | Steuerung → Output |
+| `/fol/color/palette` | Mini-Farbpalette `cmd {type:"color.palette", id}`, Args `[id]`; Output meldet `colorPalette` in Status/Report | Steuerung → Output + Spiegel |
 | `/fol/transition/length`, `/fol/transition/type`, `/fol/transition/stagger` | Übergangseinstellungen | Steuerung → Output |
 | `/fol/cache/bundle`, `/fol/cache/remotePresets`, `/fol/cache/lock` | Zwischenspeicher Bundle/Fernbedienungs-Presets/Schloss | Desktop → Relay → Handy + Output |
 | `/fol/relay/hello`, `/fol/relay/peerJoined`, `/fol/relay/peerGone`, `/fol/relay/replaced` | Relay-Ereignisse mit Clientliste + Präsenzzahlen | Relay → Clients |
 | `/fol/relay/pairing`, `/fol/relay/pairing/regen` | Pairing-Stand / neu erzeugen | Desktop ↔ Relay |
 | `/fol/relay/trust`, `/fol/relay/trust/request`, `/fol/relay/trust/revokeAll` | Vertrautes Gerät / anfordern / alle widerrufen | Handy/Desktop ↔ Relay |
 | `/fol/relay/phone/disconnectAll` | alle Handys trennen | Desktop → Relay |
+| `/fol/relay/shutdown` | „⏻ Alles schließen“: `relay.cmd {type:"relay.shutdown"}` nur Loopback-Desktop; Relay bestätigt `kind:"relay.shutdown"` an alle, beendet eigenen SpoutBrowser-Child + sich selbst, Handy getrennt, Resolume bleibt offen | Desktop → Relay → alle |
 | `/fol/relay/cache` | Cache-Bestätigung `{ok, what, cachedAt}` | Relay → Desktop |
 | `/fol/relay/cmd` | Relay-Befehl ohne bekanntes `cmd.type` | Steuerung → Relay |
 

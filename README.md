@@ -9,7 +9,7 @@ Live-VJ visual tool by VJ Sikanda. The app is a single self-contained
 
 Presets are stored locally in the browser and are not part of this repository.
 
-## Branch `remote-fernbedienung` (Phase 1+2; `/remote/` published, Phase 1.1 pending)
+## Branch `remote-fernbedienung` (Phase 1+2; `/remote/` = Phase 1.1, Phase 1.2 local test only)
 
 Desktop and phone remote: a small local relay (`relay/`, one
 Windows EXE, stdlib-only Go) connects the desktop control in
@@ -34,6 +34,28 @@ and writes no presets; saving runs through the desktop.
 - Package start files and test guide: `relay/package/`
   (`TESTANLEITUNG-PHASE1.txt`)
 - Repack modules into `index.html`: `tools/repack.py`
+
+Phase 1.2 (local only, 2026-12-30) adds small top buttons
+"● Schwarz" (opaque black cover) and "α0" (fully
+transparent cover) on the desktop control and in the phone
+status row: output-owned state `cover=none|black|alpha0`,
+toggle, fixed 2000 ms premultiplied fade, animation/AutoPlay
+keep running behind it, never stored in presets. It also
+adds "⏻ Alles schließen" top-right on the desktop control
+only (small in-app yes/no confirmation, no = default/Esc/
+click-away; the relay confirms, ends only its own
+SpoutBrowser child and itself, phone is disconnected,
+Resolume stays open) and phone swipe up/down on the fixed
+preview window (up = surprise, down = teardown → build-up
+by auto-build mode incl. lead, mode applies even with the
+auto-build switch off; vertical scrolls normally elsewhere),
+5 warm mini color palettes (AO, no green) under the phone
+preview window and at the top of the desktop control, and
+the desktop preview on by default in small 384x240 (relay
+mode; phone preview stays off by default).
+It is NOT published: `/remote/` stays Phase 1.1 without
+these controls until the local test package is approved on
+the target PC.
 
 Nothing from this branch is merged or published until it has
 been tested on the target PC and approved.

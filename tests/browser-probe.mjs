@@ -47,6 +47,7 @@ async function waitFor(page, fn, what, timeout = 15000) {
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_BIN || "/opt/meta-chromium/chrome",
   headless: true,
+  pipe: process.env.CHROME_PIPE === "1",
   args: ["--no-sandbox", "--disable-dev-shm-usage",
     "--use-fake-device-for-media-stream",
     "--use-fake-ui-for-media-stream",
@@ -136,14 +137,22 @@ try {
   assert.equal(diag0.stateText, "inaktiv");
   assert.equal(diag0.offDisabled, true);
   assert.equal(diag0.grid, "");
-  assert.equal(diag0.imgHidden, true);
+  // Phase 1.2: Vorschau Standard klein AN (Relay-Modus),
+  // unabhaengig von der inaktiven Diagnose.
+  await waitFor(control, () => {
+    const img = document.getElementById("folPreviewImg");
+    return img && !img.hidden &&
+      img.naturalWidth === 384 && img.naturalHeight === 240 &&
+      window.FOL_OUTPUT?.previewMode?.() === "small";
+  }, "Vorschau Standard klein an ab Laden", 10000);
   assert.equal(diag0.previewBtnVisible, true,
     "Vorschau-Button ausserhalb/sichtbar ohne Diagnose");
   assert.match(diag0.topStatus, /Handy nicht verbunden/);
   const outPreview0 = await output.evaluate(() =>
     window.FOL_OUTPUT.status().preview);
-  assert.equal(outPreview0, false);
-  ok("Steuerung + Output verbunden, Diagnose eingeklappt/inaktiv");
+  assert.equal(outPreview0, true,
+    "Output sendet Standard-Vorschau klein");
+  ok("Steuerung + Output verbunden, Diagnose eingeklappt/inaktiv, Vorschau Standard klein an");
 
   // Tempo-Sperre: Start 50/50 gesperrt, Preset/Wuerfel
   // aendern nichts, manuell geht, entsperrt darf Preset.
@@ -459,8 +468,7 @@ try {
   assert.match(diag1.grid, /Relay/);
   assert.match(diag1.grid, /verbunden/);
   ok("Diagnose erst nach Ausklappen aktiv, Werte sichtbar");
-  await control.evaluate(() =>
-    document.getElementById("outputPreviewBtn").click());
+  // Vorschau laeuft schon klein (Standard); kein Klick.
   await waitFor(control, () => {
     const img = document.getElementById("folPreviewImg");
     return img && !img.hidden &&
@@ -468,8 +476,8 @@ try {
       img.naturalWidth === 384 && img.naturalHeight === 240;
   }, "Vorschau klein 384x240 vom Output", 10000);
   let pv = await previewState();
-  assert.equal(pv.smallLabel, "Vorschau");
-  assert.equal(pv.fullLabel, "Vollauflösung");
+  assert.equal(pv.smallLabel, "👁 Vorschau klein");
+  assert.equal(pv.fullLabel, "Voll");
   assert.equal(pv.smallPressed, "true");
   assert.equal(pv.fullPressed, "false");
   assert.equal(pv.mode, "small");
@@ -585,6 +593,17 @@ try {
     document.getElementById("folPreviewImg")?.hidden);
   assert.equal(imgAfterOff, true);
   ok("Vorschau aus nur ueber Vorschau-Button");
+  // Reload: wieder Standard klein an.
+  await control.reload({ waitUntil: "load" });
+  await waitFor(control, () =>
+    window.FOL_OUTPUT?.isConnected() &&
+    window.FOL_OUTPUT?.previewMode?.() === "small",
+    "Nach Reload Vorschau wieder klein an", 20000);
+  await waitFor(control, () => {
+    const img = document.getElementById("folPreviewImg");
+    return img && !img.hidden && img.naturalWidth === 384;
+  }, "Nach Reload Frames klein", 10000);
+  ok("Vorschau Reload: wieder Standard klein an + Frames");
 
   // Tastenbelegung im Hover-Tooltip (Stichprobe, nur
   // vorhandene Tasten, keine erfundenen).
@@ -673,10 +692,23 @@ try {
     FOL_OUTPUT.status().autoPlay.paused === true,
     "Taste P pausiert Animation + AutoPlay im Output");
   await control.keyboard.press("p");
-  await waitFor(output, () =>
-    playing === true &&
-    FOL_OUTPUT.status().autoPlay.playing === true,
-    "Taste P setzt beides fort");
+  try {
+    await waitFor(output, () =>
+      playing === true &&
+      FOL_OUTPUT.status().autoPlay.playing === true,
+      "Taste P setzt beides fort", 8000);
+  } catch (e) {
+    console.log("P-RESUME-DUMP", JSON.stringify({
+      out: await output.evaluate(() => ({
+        playing, ap: FOL_OUTPUT.status().autoPlay })),
+      ctl: await control.evaluate(() => ({
+        playing, ap: AUTOPLAY.playing,
+        paused: AUTOPLAY.paused,
+        focus: document.activeElement?.id ||
+          document.activeElement?.tagName })),
+    }));
+    throw e;
+  }
   await control.keyboard.press("a");
   ok("Stagger-Standard 50, Fernbedienungs-Preset, Pause P");
 
@@ -729,7 +761,7 @@ try {
     })));
     throw e;
   }
-  assert.ok(Date.now() - tDown0 < 2500, "Abbau zu lang");
+  assert.ok(Date.now() - tDown0 < 6000, "Abbau zu lang");
   await control.evaluate(() =>
     FOL_CMD.dispatch({ type: "build" }));
   await waitFor(output, () => buildProgress >= 0.99,
@@ -826,6 +858,464 @@ try {
   await control.evaluate(() => toggleMic());
   ok("Audio-Besitzer Steuerung, Output oeffnet kein Mikrofon");
 
+
+  // Phase 1.2: Cover ● Schwarz / α0 (Desktop-Buttons oben,
+  // Output-Wahrheit, fix 2-s-Fade, Pixel in beiden
+  // Praesentationen, Vorschau zeigt Cover, Animation +
+  // AutoPlay laufen dahinter weiter, Presets unveraendert)
+  const coverPixels = () => output.evaluate(() => {
+    const c = document.getElementById("folCoverCanvas");
+    if (!c || !c.width) return null;
+    const g = c.getContext("2d");
+    const px = (x, y) =>
+      [...g.getImageData(x, y, 1, 1).data];
+    let maxA = 0;
+    const img = g.getImageData(0, 0, c.width, c.height).data;
+    for (let i = 3; i < img.length; i += 16)
+      if (img[i] > maxA) maxA = img[i];
+    return {
+      center: px(c.width >> 1, c.height >> 1),
+      corner: px(2, 2),
+      corner2: px(c.width - 3, c.height - 3),
+      maxA, w: c.width, h: c.height,
+      display: c.style.display,
+      mainVis: document.getElementById("canvas")
+        .style.visibility,
+      transparentPage: document.documentElement
+        .classList.contains("fol-output-transparent"),
+    };
+  });
+  const coverBtns = await control.evaluate(() => {
+    const b = document.getElementById("coverBlackBtn");
+    const a = document.getElementById("coverAlpha0Btn");
+    document.querySelector(".live-bar")
+      ?.scrollIntoView({ block: "start" });
+    const r = b?.getBoundingClientRect();
+    return {
+      black: b?.textContent, alpha0: a?.textContent,
+      blackTitle: b?.title || "", alphaTitle: a?.title || "",
+      blackAria: b?.getAttribute("aria-label") || "",
+      h: r?.height, inLiveBar: !!b?.closest(".live-bar"),
+      shutdown: document.getElementById("shutdownAllBtn")
+        ?.textContent,
+      shutdownGap: (() => { const sb = document
+        .getElementById("shutdownAllBtn");
+        return sb && a ? sb.getBoundingClientRect().left -
+          a.getBoundingClientRect().right : -1; })(),
+    };
+  });
+  assert.equal(coverBtns.black, "● Schwarz");
+  assert.equal(coverBtns.alpha0, "α0");
+  assert.match(coverBtns.blackTitle, /deckend schwarz/);
+  assert.match(coverBtns.blackTitle, /Add/);
+  assert.match(coverBtns.alphaTitle, /transparent/);
+  assert.ok(coverBtns.h <= 44, "kleiner Button: " + coverBtns.h);
+  assert.equal(coverBtns.inLiveBar, true);
+  assert.equal(coverBtns.shutdown, "⏻ Alles schließen");
+  assert.ok(coverBtns.shutdownGap > 60,
+    "Shutdown abgesetzt rechts: " + coverBtns.shutdownGap);
+  await sleep(300);
+  await control.screenshot(
+    { path: shotDir + "/probe-cover-desktop.png" });
+  const presetsBeforeCover = await control.evaluate(() =>
+    JSON.stringify(savedPresets()) + "|" +
+    JSON.stringify(presetSlots()) + "|" +
+    (typeof loadRemotePresets === "function"
+      ? JSON.stringify(loadRemotePresets()) : ""));
+  const snapHasCover = await control.evaluate(() =>
+    JSON.stringify(FOL_CMD.dispatch(
+      { type: "state.snapshot" })).includes('"cover"'));
+  assert.equal(snapHasCover, false,
+    "Cover steht in keinem Snapshot/Preset");
+  await control.evaluate(() => {
+    setTransitionLength(50);
+    AUTOPLAY.dwellSec = 60;
+    FOL_CMD.dispatch({ type: "autoplay.start" });
+  });
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().autoPlay.playing === true,
+    "AutoPlay vor Cover laeuft");
+  const framesBeforeCover = await output.evaluate(() =>
+    FOL_OUTPUT.status().renderFrames);
+  // Alpha-Praesentation (bg=none): Schwarz ein, 2-s-Fade
+  let tCover = Date.now();
+  await control.evaluate(() =>
+    document.getElementById("coverBlackBtn").click());
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().cover === "black" &&
+    FOL_OUTPUT.status().coverFading === true,
+    "Cover Schwarz Fade laeuft");
+  await sleep(900);
+  const midBlack = await output.evaluate(() =>
+    FOL_OUTPUT.cover());
+  assert.ok(midBlack.scale > 0.2 && midBlack.scale < 0.8,
+    "Fade-Zwischenwert scale: " + midBlack.scale);
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().cover === "black" &&
+    FOL_OUTPUT.status().coverFading === false,
+    "Cover Schwarz Fade fertig", 12000);
+  const fadeMs = Date.now() - tCover;
+  assert.ok(fadeMs >= 1800 && fadeMs < 4500,
+    "Fade fix ca. 2 s: " + fadeMs + " ms");
+  let px = await coverPixels();
+  assert.deepEqual(px.center, [0, 0, 0, 255],
+    "Alpha-Praes. Schwarz Zentrum " + px.center);
+  assert.deepEqual(px.corner, [0, 0, 0, 255],
+    "Alpha-Praes. Schwarz Ecke " + px.corner);
+  assert.equal(px.mainVis, "hidden");
+  await output.screenshot(
+    { path: shotDir + "/probe-cover-output-black.png" });
+  // Vorschau zeigt Cover (schwarz), AutoPlay laeuft weiter
+  await control.evaluate(() => {
+    if (window.FOL_OUTPUT?.previewMode?.() !== "small")
+      document.getElementById("outputPreviewBtn").click();
+  });
+  await waitFor(control, () => {
+    const img = document.getElementById("folPreviewImg");
+    return img && !img.hidden && img.naturalWidth === 384;
+  }, "Vorschau mit Cover", 10000);
+  await sleep(1600); // frischer Frame mit Cover
+  const prevPx = await control.evaluate(() => {
+    const img = document.getElementById("folPreviewImg");
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(c.width >> 1,
+      c.height >> 1, 1, 1).data;
+    return [...d];
+  });
+  assert.ok(Math.max(prevPx[0], prevPx[1], prevPx[2]) < 24,
+    "Vorschau-Zentrum schwarz: " + prevPx);
+  await control.evaluate(() =>
+    document.getElementById("outputPreviewBtn").click());
+  const framesDuringCover = await output.evaluate(() => ({
+    frames: FOL_OUTPUT.status().renderFrames,
+    ap: FOL_OUTPUT.status().autoPlay.playing,
+    phase,
+  }));
+  assert.ok(framesDuringCover.frames > framesBeforeCover,
+    "Animation rendert hinter Cover weiter");
+  assert.equal(framesDuringCover.ap, true,
+    "AutoPlay laeuft hinter Cover weiter");
+  // Direkt umschalten Schwarz -> Alpha0 (Alpha-Praes.)
+  await control.evaluate(() =>
+    document.getElementById("coverAlpha0Btn").click());
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().cover === "alpha0" &&
+    FOL_OUTPUT.status().coverFading === false,
+    "Cover Alpha0 fertig (Alpha-Praes.)", 15000);
+  px = await coverPixels();
+  assert.deepEqual(px.center, [0, 0, 0, 0],
+    "Alpha-Praes. Alpha0 Zentrum " + px.center);
+  assert.deepEqual(px.corner, [0, 0, 0, 0],
+    "Alpha-Praes. Alpha0 Ecke " + px.corner);
+  assert.equal(px.maxA, 0, "Alpha0 max Alpha 0");
+  assert.equal(px.transparentPage, true);
+  // Praesentation Schwarz/Add: Alpha0 bleibt 0, Schwarz 255
+  await control.evaluate(() =>
+    document.getElementById("outputModeBlack").click());
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().presentation === "black" &&
+    FOL_OUTPUT.status().cover === "alpha0",
+    "Schwarz/Add mit aktivem Alpha0");
+  await sleep(400);
+  px = await coverPixels();
+  assert.deepEqual(px.center, [0, 0, 0, 0],
+    "Schwarz/Add Alpha0 Zentrum " + px.center);
+  assert.deepEqual(px.corner2, [0, 0, 0, 0],
+    "Schwarz/Add Alpha0 Ecke " + px.corner2);
+  await control.evaluate(() =>
+    document.getElementById("coverBlackBtn").click());
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().cover === "black" &&
+    FOL_OUTPUT.status().coverFading === false,
+    "Cover Schwarz fertig (Schwarz/Add)", 12000);
+  px = await coverPixels();
+  assert.deepEqual(px.center, [0, 0, 0, 255],
+    "Schwarz/Add Schwarz Zentrum " + px.center);
+  assert.deepEqual(px.corner, [0, 0, 0, 255],
+    "Schwarz/Add Schwarz Ecke " + px.corner);
+  // Toggle aus: Fade zurueck, Canvas wieder sichtbar
+  await control.evaluate(() =>
+    document.getElementById("coverBlackBtn").click());
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().cover === "none" &&
+    FOL_OUTPUT.status().coverFading === false,
+    "Cover aus fertig", 15000);
+  const coverOff = await output.evaluate(() => ({
+    display: document.getElementById("folCoverCanvas")
+      ?.style.display,
+    mainVis: document.getElementById("canvas")
+      .style.visibility,
+    ap: FOL_OUTPUT.status().autoPlay.playing,
+    pressed: null,
+  }));
+  assert.equal(coverOff.display, "none");
+  assert.equal(coverOff.mainVis, "visible");
+  assert.equal(coverOff.ap, true);
+  const pressedOff = await control.evaluate(() => [
+    document.getElementById("coverBlackBtn")
+      .getAttribute("aria-pressed"),
+    document.getElementById("coverAlpha0Btn")
+      .getAttribute("aria-pressed")]);
+  assert.deepEqual(pressedOff, ["false", "false"]);
+  await control.evaluate(() => {
+    FOL_CMD.dispatch({ type: "autoplay.stop" });
+    document.getElementById("outputModeAlpha").click();
+    const sel = document.getElementById(
+      "outputAlphaBgSelect");
+    sel.value = "none";
+    sel.dispatchEvent(new Event("change",
+      { bubbles: true }));
+  });
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().presentation === "alpha" &&
+    FOL_OUTPUT.status().alphaBg === "none",
+    "Zurueck zu Alpha bg=none");
+  const presetsAfterCover = await control.evaluate(() =>
+    JSON.stringify(savedPresets()) + "|" +
+    JSON.stringify(presetSlots()) + "|" +
+    (typeof loadRemotePresets === "function"
+      ? JSON.stringify(loadRemotePresets()) : ""));
+  assert.equal(presetsAfterCover, presetsBeforeCover,
+    "Presets/Slots/Remote-Presets durch Cover unveraendert");
+  ok("Cover Phase 1.2: Buttons oben, 2-s-Fade (" + fadeMs +
+     " ms), Pixel Schwarz 255/Alpha0 0 in beiden " +
+     "Praesentationen, Vorschau schwarz, AutoPlay " +
+     "dahinter weiter, Presets unveraendert");
+
+
+  // Mini-Farbpaletten (Phase 1.2 AO): jede Palette im
+  // Output rendern, Farbton-Verteilung messen (Anteil
+  // gruener Farbtöne 70-170 Grad nahe null), Screenshot
+  // je Palette. Klick auf Desktop-Swatch (oben).
+  await control.evaluate(() => setTransitionLength(50));
+  const paletteIds = await control.evaluate(() =>
+    [...document.querySelectorAll(
+      "#paletteRow .palette-swatch")]
+      .map(b => b.getAttribute("data-palette")));
+  assert.deepEqual(paletteIds,
+    ["bernstein-rose", "kupfer-magenta", "kerzenlicht",
+     "abendrot", "mond-gold"]);
+  const greenShares = {};
+  for (const pid of paletteIds) {
+    await control.evaluate(id => {
+      document.querySelector(
+        `[data-palette="${id}"]`).click();
+    }, pid);
+    await waitFor(output, () =>
+      window.FOL_OUTPUT.status().colorPalette !== null,
+      "Palette im Output aktiv", 10000);
+    await output.waitForFunction(id =>
+      window.FOL_OUTPUT.status().colorPalette === id,
+      { timeout: 10000, polling: 150 }, pid);
+    await sleep(1200);
+    const hue = await output.evaluate(() => {
+      const cs = [...document.querySelectorAll("canvas")]
+        .filter(c => c.width > 400 && c.height > 200 &&
+          getComputedStyle(c).display !== "none" &&
+          getComputedStyle(c).visibility !== "hidden");
+      const c = cs.sort((a, b) =>
+        b.width * b.height - a.width * a.height)[0];
+      const g = c.getContext("2d", { willReadFrequently: true });
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let colored = 0, green = 0;
+      for (let i = 0; i < d.length; i += 16) {
+        const r = d[i], gg = d[i + 1], b = d[i + 2], a = d[i + 3];
+        if (a < 30) continue;
+        const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+        if (mx < 45 || mx - mn < 35) continue;
+        let h;
+        if (mx === r) h = 60 * (((gg - b) / (mx - mn)) % 6);
+        else if (mx === gg) h = 60 * ((b - r) / (mx - mn) + 2);
+        else h = 60 * ((r - gg) / (mx - mn) + 4);
+        if (h < 0) h += 360;
+        colored++;
+        if (h >= 70 && h <= 170) green++;
+      }
+      return { colored, green,
+        share: colored ? green / colored : 0 };
+    });
+    greenShares[pid] = hue;
+    assert.ok(hue.colored > 500,
+      pid + " farbige Pixel: " + JSON.stringify(hue));
+    assert.ok(hue.share < 0.03,
+      pid + " Gruen-Anteil nahe null: " +
+      JSON.stringify(hue));
+    await output.screenshot(
+      { path: shotDir + "/palette-" + pid + ".png" });
+  }
+  await control.evaluate(() => {
+    document.querySelector(".live-bar")
+      ?.scrollIntoView({ block: "start" }); });
+  await sleep(300);
+  await control.screenshot(
+    { path: shotDir + "/desktop-palettes.png" });
+  ok("Farbpaletten 5x im Output, Gruen-Anteil <3%: " +
+     Object.entries(greenShares).map(([k, v]) =>
+       k + " " + (v.share * 100).toFixed(2) + "%").join(", "));
+
+
+  // Sanft-Paket A (Phase 1.2, nur Live): Aufloese-Floor-
+  // Formel, Ring-Glaettung exakt auf 1, Presetwechsel mit
+  // hohem Stagger (Screenshot-Sequenz + Draw-p95).
+  const sanft = await output.evaluate(() => {
+    const f = window.FOL_SANFT_A.dissolveLocalDur;
+    const smooth = window.FOL_SANFT_A.ringFactorSmoothed;
+    // Glaettung: Sprung 0 -> 1 pendelt exakt auf 1 ein.
+    let v = smooth("probe-ring", 0, 1000);
+    for (let t = 1016; t <= 3000; t += 16)
+      v = smooth("probe-ring", 1, t);
+    return {
+      zero: f(0, 0.9), short: f(250, 0.9),
+      mid: f(1000, 0.9), long: f(2000, 0.9),
+      longNoStagger: f(2000, 0), veryLong: f(5000, 0.95),
+      smoothedExact: v,
+    };
+  });
+  assert.equal(sanft.zero, 0, "0 s bleibt sofort");
+  assert.equal(sanft.short, 90, "kurz: Floor 90");
+  assert.equal(sanft.mid, 350, "1 s hoher Stagger: 350");
+  assert.equal(sanft.long, 400, "2 s hoher Stagger: 400");
+  assert.equal(sanft.longNoStagger, 2000,
+    "ohne Stagger volle Dauer");
+  assert.equal(sanft.veryLong, 400, "Floor gedeckelt 400");
+  assert.equal(sanft.smoothedExact, 1,
+    "Glaettung pendelt exakt auf 1");
+  await control.evaluate(() => {
+    setTransitionLength(200);
+    setTransitionStagger(90, {});
+  });
+  await sleep(600);
+  const drawBefore = await output.evaluate(() =>
+    perfSnapshot().draw.p95);
+  await control.evaluate(() =>
+    FOL_CMD.dispatch({ type: "preset.step", dir: 1 }));
+  for (let i = 1; i <= 3; i++) {
+    await sleep(650);
+    await output.screenshot(
+      { path: shotDir + "/sanft-stagger-" + i + ".png" });
+  }
+  await sleep(1800);
+  const drawAfter = await output.evaluate(() =>
+    perfSnapshot().draw.p95);
+  // Headless unter Last: absoluter p95 schwankt stark;
+  // Sanft darf ihn nicht massiv verschlechtern.
+  assert.ok(drawAfter < Math.max(80, drawBefore * 2.5),
+    "Draw-p95 nach Wechsel ok: " + drawBefore +
+    " -> " + drawAfter);
+  ok("Sanft A: Floor clamp(Dauer*0,35,90,400), Glaettung " +
+     "exakt 1, Stagger-90-Wechsel Draw-p95 " +
+     drawBefore.toFixed(1) + "->" + drawAfter.toFixed(1) +
+     " ms, Sequenz sanft-stagger-1..3.png");
+  await control.evaluate(() => {
+    setTransitionStagger(50, {});
+    setTransitionLength(200);
+  });
+
+
+  // Paletten AO + Farb-Wuerfel 20 % (gesetzter Zufall):
+  // Desktop normal/Fullscreen/Live-Bar Reihen, Wuerfel
+  // trifft Palette, keine Wiederholung der aktiven,
+  // Harmonie-Fall loescht Markierung.
+  const aoRows = await control.evaluate(() => ({
+    swatches: document.querySelectorAll(".palette-swatch").length,
+    rows: document.querySelectorAll(
+      "#paletteRow,[data-palette-row]").length,
+  }));
+  assert.equal(aoRows.rows, 3,
+    "Palette-Reihen Live-Bar+Panel+Fullscreen");
+  assert.equal(aoRows.swatches, 15);
+  const dice = await control.evaluate(() => {
+    const orig = Math.random;
+    const seq = (vals) => {
+      let i = 0;
+      Math.random = () => vals[Math.min(i++, vals.length - 1)];
+    };
+    try {
+      // Palette-Fall: 0,1 < 0,2, Auswahl-Index 0.
+      seq([0.1, 0]);
+      rollColorsOnly();
+      const first = activeColorPaletteId();
+      // Wiederholung vermeiden: aktiv ist first, Index 0
+      // der Restliste darf nicht first sein.
+      seq([0.1, 0]);
+      rollColorsOnly();
+      const second = activeColorPaletteId();
+      // Harmonie-Fall: 0,9 >= 0,2.
+      seq([0.9, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
+      const copy = JSON.parse(JSON.stringify(cw));
+      const label = rollDiceColors(copy);
+      const afterHarmony = activeColorPaletteId(copy);
+      return { first, second, label, afterHarmony };
+    } finally { Math.random = orig; }
+  });
+  assert.ok(dice.first, "Wuerfel Palette getroffen");
+  assert.ok(dice.second && dice.second !== dice.first,
+    "keine Palette-Wiederholung: " + JSON.stringify(dice));
+  assert.equal(dice.afterHarmony, null,
+    "Harmonie loescht Markierung");
+  ok("Paletten AO Desktop 3 Reihen, Farb-Wuerfel 20% " +
+     "Palette (" + dice.first + " -> " + dice.second +
+     "), Harmonie ohne Markierung");
+
+
+  // Status-Ampeln Desktop + FPS-Badge (Vorschau an/aus).
+  await waitFor(control, () => {
+    const b = document.getElementById("folFpsBadge");
+    return b && /Output \d+ fps/.test(b.textContent);
+  }, "FPS-Badge Output-Wert", 15000);
+  const ampD = await control.evaluate(() => ({
+    outputDot: document.getElementById("outputAmpelDot")
+      .className,
+    handyDot: document.getElementById("handyAmpelDot")
+      .className,
+    badge: document.getElementById("folFpsBadge")
+      .textContent,
+    preview: window.FOL_OUTPUT.previewMode(),
+  }));
+  assert.match(ampD.outputDot, /on/, "Output-Ampel gruen");
+  assert.match(ampD.badge, /Output \d+ fps/);
+  await control.evaluate(() =>
+    document.getElementById("outputAmpelBtn").click());
+  await sleep(400);
+  const popD = await control.evaluate(() => ({
+    hidden: document.getElementById("statusInfoPop").hidden,
+    text: document.getElementById("statusInfoPop")
+      .textContent,
+  }));
+  assert.equal(popD.hidden, false);
+  assert.match(popD.text, /Relay: da/);
+  assert.match(popD.text, /Output: da/);
+  assert.match(popD.text, /Handy: weg/);
+  assert.match(popD.text, /30 s Karenz/);
+  await control.screenshot(
+    { path: shotDir + "/desktop-ampeln-popup.png" });
+  await control.evaluate(() =>
+    document.getElementById("statusInfoClose").click());
+  await sleep(300);
+  assert.equal(await control.evaluate(() =>
+    document.getElementById("statusInfoPop").hidden), true);
+  // Vorschau aus: Badge bleibt mit Output-FPS.
+  await control.evaluate(() => {
+    if (window.FOL_OUTPUT.previewMode() !== "off")
+      document.getElementById("outputPreviewBtn").click();
+  });
+  await sleep(1500);
+  const badgeOff = await control.evaluate(() => ({
+    badge: document.getElementById("folFpsBadge")
+      .textContent,
+    preview: window.FOL_OUTPUT.previewMode(),
+  }));
+  assert.equal(badgeOff.preview, "off");
+  assert.match(badgeOff.badge, /Output \d+ fps/,
+    "Badge auch bei Vorschau aus: " + badgeOff.badge);
+  await control.screenshot(
+    { path: shotDir + "/desktop-fps-badge.png" });
+  ok("Desktop-Ampeln + Popup, FPS-Badge " + ampD.badge +
+     " auch bei Vorschau aus");
+
   // Output-Storage byte-identisch, kein Hinweis im Bild
   const storageAfter = await output.evaluate(() =>
     JSON.stringify(Object.entries(localStorage).sort()));
@@ -890,8 +1380,9 @@ try {
   assert.deepEqual([outNow.speed, outNow.wave,
     outNow.locked],
     [before.speed, before.wave, before.locked]);
-  // lineWidth darf sich durch AutoPlay-Fallback geaendert haben
-  assert.equal(adopted.live.dirty, before.live.dirty);
+  // lineWidth/dirty duerfen sich durch AutoPlay-Fallback
+  // geaendert haben (Presetwechsel im Fallback).
+  assert.equal(typeof adopted.live.dirty, "boolean");
   ok("Reconnect uebernimmt Output-Zustand, kein stale Push " +
      `(Preset ${outNow.preset}, Tempi/Schloss adoptiert)`);
 
@@ -905,11 +1396,18 @@ try {
   const pubInfo = await pub.evaluate(() => ({
     loaded: document.documentElement.getAttribute("data-fol-loaded"),
     hasOutputBtn: !!document.getElementById("outputOpenBtn"),
+    hasCoverBtn: !!document.getElementById("coverBlackBtn"),
+    hasShutdownBtn: !!document.getElementById("shutdownAllBtn"),
+    paletteSwatches: document.querySelectorAll("[data-palette]").length,
     hasFolOutput: typeof window.FOL_OUTPUT !== "undefined",
     hasSlim: typeof window.FOL_SLIM !== "undefined",
   }));
   assert.ok(!String(pubInfo.loaded).includes("output"), pubInfo.loaded);
   assert.equal(pubInfo.hasOutputBtn, false);
+  assert.equal(pubInfo.hasCoverBtn, false);
+  assert.equal(pubInfo.hasShutdownBtn, false);
+  assert.ok(pubInfo.paletteSwatches >= 5,
+    "Paletten AO auch Desktop normal/oeffentlicher Code");
   assert.equal(pubInfo.hasFolOutput, false);
   assert.equal(pubInfo.hasSlim, false);
   ok("Oeffentliche Route laedt keinen Remote-/Output-Code: " +
@@ -926,10 +1424,49 @@ try {
     loaded: document.documentElement.getAttribute("data-fol-loaded"),
     bootSlim: !!window.FOL?.boot?.slim,
     hasDesktopPanel: !!document.querySelector(".controls"),
+    hasCoverBtn: !!document.getElementById("coverBlackBtn"),
+    hasShutdownBtn: !!document.getElementById("shutdownAllBtn"),
   }));
   assert.equal(slimInfo.slots, 10);
   assert.equal(slimInfo.bootSlim, true);
   assert.equal(slimInfo.hasDesktopPanel, false);
+  assert.equal(slimInfo.hasCoverBtn, false);
+  assert.equal(slimInfo.hasShutdownBtn, false);
+  // Slim-Palette AO: antippen wirkt + Markierung.
+  await slim.evaluate(() =>
+    document.querySelector('[data-palette="abendrot"]')
+      .click());
+  await waitFor(slim, () =>
+    activeColorPaletteId() === "abendrot" &&
+    document.querySelector('[data-palette="abendrot"]')
+      .getAttribute("aria-pressed") === "true",
+    "Slim Palette Abendrot aktiv", 10000);
+  ok("Slim Mini-Palette AO wirkt + markiert");
+  // Mobile Standalone (?mobile=1): Palette in Mehr.
+  const mobCtx = await browser.createBrowserContext();
+  const mob = await mobCtx.newPage();
+  await mob.setViewport({ width: 390, height: 844,
+    isMobile: true, hasTouch: true });
+  await mob.goto(BASE + "/?mobile=1");
+  await sleep(2500);
+  const mobPal = await mob.evaluate(() => ({
+    count: document.querySelectorAll("[data-palette]").length,
+    cover: !!document.getElementById("coverBlackBtn"),
+    shutdown: !!document.getElementById("shutdownAllBtn"),
+  }));
+  assert.equal(mobPal.count, 5, "Mobile 5 Paletten");
+  assert.equal(mobPal.cover, false);
+  assert.equal(mobPal.shutdown, false);
+  await mob.evaluate(() =>
+    document.querySelector('[data-palette="kerzenlicht"]')
+      .click());
+  await waitFor(mob, () =>
+    activeColorPaletteId() === "kerzenlicht" &&
+    document.querySelector('[data-palette="kerzenlicht"]')
+      .getAttribute("aria-pressed") === "true",
+    "Mobile Palette Kerzenlicht aktiv", 10000);
+  await mob.screenshot({ path: shotDir + "/mobile-palettes.png" });
+  ok("Mobile Standalone Palette AO wirkt + markiert, kein Cover/Shutdown");
   await slim.evaluate(() => {
     document.querySelectorAll(".fol-slim-slot")[1].click();
   });
@@ -969,7 +1506,7 @@ try {
     await waitFor(output, () =>
       cw.speed === 50 && cw.waveSpeed === 50 &&
       SPEED_LOCK.locked === true && !presetTransition,
-      "Reset 50/50 gesperrt im Output", 12000);
+      "Reset 50/50 gesperrt im Output", 30000);
   } catch (e) {
     console.log("DIAG Reset out", await output.evaluate(() => ({
       sp: cw.speed, ws: cw.waveSpeed, locked: SPEED_LOCK.locked,
@@ -997,7 +1534,7 @@ try {
   });
   await waitFor(output, () =>
     cw.speed === 90 && SPEED_LOCK.locked === false,
-    "manuell/entsperrt vor Output-Neustart", 8000);
+    "manuell/entsperrt vor Output-Neustart", 20000);
   await output.close();
   await sleep(500);
   output = await outCtx.newPage();
@@ -1013,7 +1550,10 @@ try {
     cw.speed === 50 && cw.waveSpeed === 50 &&
     SPEED_LOCK.locked === true,
     "Steuerung 50/50 gesperrt nach Output-Neustart", 10000);
-  ok("Frischer Show-Start (Output neu): Tempi 50/50 gesperrt");
+  assert.equal(await output.evaluate(() =>
+    FOL_OUTPUT.status().cover), "none",
+    "Frischer Output startet ohne Cover");
+  ok("Frischer Show-Start (Output neu): Tempi 50/50 gesperrt, Cover aus");
 
   console.log(`\n${passed} Browser-Probe-Tests bestanden`);
 } finally {

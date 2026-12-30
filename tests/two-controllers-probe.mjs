@@ -75,6 +75,7 @@ async function boxCenter(page, selector) {
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_BIN || "/opt/meta-chromium/chrome",
   headless: true,
+  pipe: process.env.CHROME_PIPE === "1",
   args: ["--no-sandbox", "--disable-dev-shm-usage",
     "--use-fake-device-for-media-stream",
     "--use-fake-ui-for-media-stream",
@@ -347,6 +348,383 @@ try {
   ok("Aufbau/Abbau/Pause/AutoPlay Handy -> Output+Desktop" +
      " (Balken: " + barW + ")");
 
+
+  // Phase 1.2 Cover: Desktop-Klick -> Handy synchron,
+  // Handy-Klick -> Desktop synchron, direkt umschalten,
+  // Toggle aus, Handy-Status oben nennt die Aktion
+  const coverUi = await phone.evaluate(() => {
+    const b = document.getElementById("handy-cover-black");
+    const a = document.getElementById("handy-cover-alpha0");
+    const r = b?.getBoundingClientRect();
+    return { black: b?.textContent, alpha0: a?.textContent,
+      h: r?.height, top: r?.top,
+      inStatus: !!b?.closest("#handy-status") };
+  });
+  assert.equal(coverUi.black, "● Schwarz");
+  assert.equal(coverUi.alpha0, "α0");
+  assert.ok(coverUi.h <= 48, "Handy-Button klein: " + coverUi.h);
+  assert.equal(coverUi.inStatus, true);
+  await control.evaluate(() => {
+    document.querySelector(".live-bar")
+      ?.scrollIntoView({ block: "start" });
+    document.getElementById("coverBlackBtn").click();
+  });
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().cover === "black",
+    "Desktop-Cover Schwarz im Output");
+  await waitFor(phone, () =>
+    FOL_HANDY.state().cover === "black" &&
+    document.getElementById("handy-cover-black")
+      .getAttribute("aria-pressed") === "true",
+    "Handy synchron Schwarz aktiv");
+  await sleep(300);
+  await control.screenshot(
+    { path: shotDir + "/desktop-cover.png" });
+  await phone.evaluate(() => {
+    document.getElementById("handy-root").scrollTo(0, 0); });
+  await sleep(250);
+  await phone.screenshot(
+    { path: shotDir + "/handy-cover.png" });
+  // Handy schaltet direkt auf Alpha0 um
+  await phone.evaluate(() =>
+    document.getElementById("handy-cover-alpha0").click());
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().cover === "alpha0",
+    "Handy-Cover Alpha0 im Output");
+  await waitFor(control, () =>
+    document.getElementById("coverAlpha0Btn")
+      .getAttribute("aria-pressed") === "true" &&
+    document.getElementById("coverBlackBtn")
+      .getAttribute("aria-pressed") === "false" &&
+    /α0/.test(document.getElementById("handyTopStatus")
+      ?.textContent || ""),
+    "Desktop synchron Alpha0 + Handy-Status nennt Aktion");
+  const coverTop = await control.evaluate(() =>
+    document.getElementById("handyTopStatus").textContent);
+  // Handy Toggle aus
+  await phone.evaluate(() =>
+    document.getElementById("handy-cover-alpha0").click());
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().cover === "none",
+    "Handy-Cover Toggle aus im Output");
+  await waitFor(control, () =>
+    document.getElementById("coverAlpha0Btn")
+      .getAttribute("aria-pressed") === "false",
+    "Desktop synchron Cover aus");
+  await waitFor(phone, () =>
+    FOL_HANDY.state().cover === "none",
+    "Handy synchron Cover aus");
+  ok("Cover Sync: Desktop->Handy Schwarz, Handy->Desktop " +
+     "Alpha0 direkt, Toggle aus (" + coverTop + ")");
+
+  // Phase 1.2 „⏻ Alles schließen“: nur Desktop oben
+  // rechts abgesetzt, nicht am Handy; Rueckfrage
+  // Nein/Esc/Aussen schliesst nichts.
+  const shutUi = await control.evaluate(() => {
+    const b = document.getElementById("shutdownAllBtn");
+    const cov = document.getElementById("coverAlpha0Btn");
+    const r = b.getBoundingClientRect();
+    const rc = cov.getBoundingClientRect();
+    return { text: b.textContent, h: r.height,
+      gap: r.left - rc.right,
+      right: window.innerWidth - r.right,
+      title: b.title,
+      confirmHidden: document.getElementById(
+        "shutdownConfirm").hidden };
+  });
+  assert.equal(shutUi.text, "⏻ Alles schließen");
+  assert.ok(shutUi.h <= 48, "Shutdown-Button klein: " + shutUi.h);
+  assert.ok(shutUi.gap > 60,
+    "deutlich abgesetzt von Cover: gap " + shutUi.gap);
+  assert.match(shutUi.title, /Resolume bleibt offen/);
+  assert.equal(shutUi.confirmHidden, true);
+  assert.equal(await phone.evaluate(() =>
+    !!document.getElementById("shutdownAllBtn")), false,
+    "kein Shutdown-Button am Handy");
+  await control.evaluate(() => {
+    document.getElementById("shutdownAllBtn")
+      .scrollIntoView({ block: "center" });
+    document.getElementById("shutdownAllBtn").click();
+  });
+  await sleep(300);
+  const confirm1 = await control.evaluate(() => ({
+    hidden: document.getElementById("shutdownConfirm").hidden,
+    text: document.getElementById("shutdownConfirmText")
+      .textContent,
+    focus: document.activeElement?.id,
+  }));
+  assert.equal(confirm1.hidden, false);
+  assert.match(confirm1.text, /SpoutBrowser-Output/);
+  assert.match(confirm1.text, /Relay-Fenster/);
+  assert.match(confirm1.text, /Resolume bleibt offen/);
+  assert.equal(confirm1.focus, "shutdownNoBtn",
+    "Nein ist Default-Fokus");
+  await control.screenshot(
+    { path: shotDir + "/desktop-shutdown-confirm.png" });
+  await control.evaluate(() =>
+    document.getElementById("shutdownNoBtn").click());
+  await sleep(400);
+  assert.equal(await control.evaluate(() =>
+    document.getElementById("shutdownConfirm").hidden), true);
+  assert.ok((await fetch(BASE + "/healthz")).ok,
+    "Nein schliesst nichts (Relay laeuft)");
+  // Esc = Nein
+  await control.evaluate(() =>
+    document.getElementById("shutdownAllBtn").click());
+  await sleep(250);
+  await control.keyboard.press("Escape");
+  await sleep(400);
+  assert.equal(await control.evaluate(() =>
+    document.getElementById("shutdownConfirm").hidden), true,
+    "Esc schliesst die Rueckfrage");
+  assert.ok((await fetch(BASE + "/healthz")).ok,
+    "Esc schliesst nichts (Relay laeuft)");
+  // Klick daneben = Nein
+  await control.evaluate(() =>
+    document.getElementById("shutdownAllBtn").click());
+  await sleep(250);
+  await control.mouse.click(30, 30);
+  await sleep(400);
+  assert.equal(await control.evaluate(() =>
+    document.getElementById("shutdownConfirm").hidden), true,
+    "Klick daneben schliesst die Rueckfrage");
+  assert.ok((await fetch(BASE + "/healthz")).ok,
+    "Klick daneben schliesst nichts (Relay laeuft)");
+  ok("Alles schließen UI: oben rechts abgesetzt, fehlt " +
+     "am Handy, Rueckfrage Nein-Fokus, Nein/Esc/Aussen " +
+     "schliesst nichts");
+
+  // Mini-Farbpaletten AO-Sync: Handy tippt -> Desktop
+  // markiert + Output-Farben; Desktop tippt -> Handy
+  // markiert. Preset-Speichern/Laden erhaelt Farben.
+  const palUi = await phone.evaluate(() => ({
+    count: document.querySelectorAll(
+      "#handy-palette-row [data-palette]").length,
+    underPreview: !!document.getElementById(
+      "handy-palette-row")?.closest("#handy-preview-card"),
+    dots: document.querySelectorAll(
+      "#handy-palette-bernstein-rose .handy-palette-dot").length,
+  }));
+  assert.equal(palUi.count, 5);
+  assert.equal(palUi.underPreview, true);
+  assert.equal(palUi.dots, 3);
+  await phone.evaluate(() =>
+    document.getElementById("handy-palette-abendrot").click());
+  await waitFor(phone, () =>
+    FOL_HANDY.state().colorPalette === "abendrot" &&
+    document.getElementById("handy-palette-abendrot")
+      .getAttribute("aria-pressed") === "true",
+    "Handy Palette Abendrot markiert", 10000);
+  await waitFor(control, () =>
+    document.querySelector('[data-palette="abendrot"]')
+      ?.getAttribute("aria-pressed") === "true",
+    "Desktop Palette Abendrot synchron markiert", 10000);
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().colorPalette === "abendrot" &&
+    cw.colC.toUpperCase() === "#FF6B35",
+    "Output Abendrot-Farben", 10000);
+  await phone.screenshot(
+    { path: shotDir + "/handy-palettes.png" });
+  await control.evaluate(() => {
+    document.querySelector(".live-bar")
+      ?.scrollIntoView({ block: "start" });
+    document.querySelector('[data-palette="mond-gold"]')
+      .click();
+  });
+  await waitFor(phone, () =>
+    FOL_HANDY.state().colorPalette === "mond-gold" &&
+    document.getElementById("handy-palette-mond-gold")
+      .getAttribute("aria-pressed") === "true" &&
+    document.getElementById("handy-palette-abendrot")
+      .getAttribute("aria-pressed") === "false",
+    "Handy Palette Mond & Gold synchron", 10000);
+  await sleep(2600); // Uebergang auslaufen lassen
+  // Preset mit Palette speichern, andere Palette, laden:
+  // Farben + Markierung kommen zurueck.
+  await control.evaluate(() => {
+    savePresetByName("Probe Palette");
+  });
+  await phone.evaluate(() =>
+    document.getElementById("handy-palette-kerzenlicht")
+      .click());
+  await waitFor(phone, () =>
+    FOL_HANDY.state().colorPalette === "kerzenlicht",
+    "Palette Kerzenlicht vor Laden", 10000);
+  await sleep(2600);
+  await control.evaluate(() => {
+    startPresetTransition(effectivePresets()["Probe Palette"], null, {});
+  });
+  await waitFor(phone, () =>
+    FOL_HANDY.state().colorPalette === "mond-gold",
+    "Preset-Laden stellt Palette Mond & Gold her", 15000);
+  await waitFor(output, () =>
+    cw.colC.toUpperCase() === "#FFC65C",
+    "Output Farben aus Preset", 10000);
+  ok("Farbpaletten AO-Sync Handy<->Desktop, Markierung " +
+     "synchron, Preset erhaelt Farben");
+
+  // Handy-Vorschau kompakt: keine Hinweiszeile, ⓘ-Popup.
+  const compact = await phone.evaluate(() => ({
+    hint: !!document.querySelector(".handy-preview-hint"),
+    infoBtn: !!document.getElementById("handy-preview-info"),
+    popHidden: document.getElementById(
+      "handy-preview-info-pop").hidden,
+    toggle: document.getElementById(
+      "handy-preview-toggle").textContent,
+    headH: document.querySelector(".handy-preview-head")
+      .getBoundingClientRect().height,
+  }));
+  assert.equal(compact.hint, false, "keine Hinweiszeile");
+  assert.equal(compact.infoBtn, true);
+  assert.equal(compact.popHidden, true);
+  assert.match(compact.toggle, /👁 (Ein|Aus)/);
+  assert.ok(compact.headH <= 56,
+    "Kopfzeile schlank: " + compact.headH);
+  await phone.evaluate(() => {
+    document.getElementById("handy-root").scrollTo(0, 0);
+    document.getElementById("handy-preview-info").click();
+  });
+  await sleep(300);
+  const pop = await phone.evaluate(() => ({
+    hidden: document.getElementById(
+      "handy-preview-info-pop").hidden,
+    text: document.getElementById(
+      "handy-preview-info-pop").textContent,
+  }));
+  assert.equal(pop.hidden, false);
+  assert.match(pop.text, /rauf = Überrasch mich/);
+  assert.match(pop.text, /Batterieverbrauch/);
+  await phone.screenshot(
+    { path: shotDir + "/handy-preview-info-open.png" });
+  await phone.evaluate(() =>
+    document.getElementById("handy-preview-info-close")
+      .click());
+  await sleep(250);
+  assert.equal(await phone.evaluate(() =>
+    document.getElementById("handy-preview-info-pop")
+      .hidden), true, "Popup schliesst per X");
+  await phone.screenshot(
+    { path: shotDir + "/handy-preview-compact.png" });
+  ok("Handy-Vorschau kompakt: keine Hinweiszeile, " +
+     "Info-Popup oeffnet/schliesst, Kopfzeile " +
+     Math.round(compact.headH) + "px");
+
+  // Status-Ampeln Handy: Verbunden + Desktop, Chips weg,
+  // Popup Inhalt + Schliessen.
+  const ampH = await phone.evaluate(() => ({
+    conn: document.getElementById("handy-conn-chip")
+      .textContent,
+    desk: document.getElementById("handy-desktop-ampel")
+      .textContent,
+    deskDot: document.querySelector(
+      "#handy-desktop-ampel .handy-dot").className,
+    statusText: document.getElementById("handy-status")
+      .textContent,
+  }));
+  assert.match(ampH.conn, /Verbunden/);
+  assert.equal(ampH.desk, "Desktop");
+  assert.match(ampH.deskDot, /on/, "Desktop-Ampel gruen");
+  assert.doesNotMatch(ampH.statusText, /Output da|Output weg/);
+  assert.doesNotMatch(ampH.statusText, /Audio: Desktop/);
+  await phone.evaluate(() =>
+    document.getElementById("handy-desktop-ampel").click());
+  await sleep(400);
+  const popH = await phone.evaluate(() => ({
+    hidden: document.getElementById(
+      "handy-status-info-pop").hidden,
+    text: document.getElementById(
+      "handy-status-info-pop").textContent,
+  }));
+  assert.equal(popH.hidden, false);
+  assert.match(popH.text, /Relay: da/);
+  assert.match(popH.text, /Output: da/);
+  assert.match(popH.text, /Desktop: da/);
+  assert.match(popH.text, /Audio: da/);
+  await phone.screenshot(
+    { path: shotDir + "/handy-ampeln-popup.png" });
+  await phone.evaluate(() =>
+    document.getElementById("handy-status-info-close")
+      .click());
+  await sleep(300);
+  assert.equal(await phone.evaluate(() =>
+    document.getElementById("handy-status-info-pop")
+      .hidden), true);
+  await phone.screenshot(
+    { path: shotDir + "/handy-ampeln.png" });
+  ok("Handy-Ampeln Verbunden+Desktop, Chips weg, Popup ok");
+
+  // Aufbau-/AutoPlay-Chips sind Trigger (Handy).
+  const chip0 = await phone.evaluate(() => ({
+    build: document.getElementById("handy-build-chip")
+      .textContent,
+    buildPressed: document.getElementById(
+      "handy-build-chip").getAttribute("aria-pressed"),
+    ap: document.getElementById("handy-autoplay-chip")
+      .textContent,
+  }));
+  await phone.evaluate(() =>
+    document.getElementById("handy-build-chip").click());
+  for (let i = 0; i < 10; i++) {
+    await sleep(500);
+    const cur = await phone.evaluate(() =>
+      document.getElementById("handy-build-chip")
+        .textContent);
+    if (cur !== chip0.build) break;
+    if (i === 4) await phone.evaluate(() =>
+      document.getElementById("handy-build-chip").click());
+  }
+  const chip1 = await phone.evaluate(() => ({
+    build: document.getElementById("handy-build-chip")
+      .textContent,
+    buildPressed: document.getElementById(
+      "handy-build-chip").getAttribute("aria-pressed"),
+  }));
+  assert.notEqual(chip1.build, chip0.build,
+    "Aufbau-Chip Label wechselt");
+  assert.notEqual(chip1.buildPressed, chip0.buildPressed);
+  // Fremdaenderung Desktop -> Chip folgt ohne Tipp.
+  await control.evaluate((pressed) =>
+    FOL_CMD.dispatch({ type: pressed === "true"
+      ? "teardown" : "build" }), chip1.buildPressed);
+  await sleep(1200);
+  const chip2 = await phone.evaluate(() =>
+    document.getElementById("handy-build-chip")
+      .textContent);
+  assert.equal(chip2, chip0.build,
+    "Chip folgt Fremdaenderung");
+  await phone.evaluate(() =>
+    document.getElementById("handy-autoplay-chip").click());
+  // Resume kann mit laufendem Aufbau-Uebergang
+  // kollidieren (manueller Eingriff pausiert erneut):
+  // bis 6 s auf Labelwechsel warten, ggf. erneut tippen.
+  for (let i = 0; i < 12; i++) {
+    await sleep(500);
+    const cur = await phone.evaluate(() =>
+      document.getElementById("handy-autoplay-chip")
+        .textContent);
+    if (cur !== chip0.ap) break;
+    if (i === 5) await phone.evaluate(() =>
+      document.getElementById("handy-autoplay-chip")
+        .click());
+  }
+  const ap1 = await phone.evaluate(() => ({
+    ap: document.getElementById("handy-autoplay-chip")
+      .textContent,
+    pressed: document.getElementById(
+      "handy-autoplay-chip").getAttribute("aria-pressed"),
+  }));
+  assert.notEqual(ap1.ap, chip0.ap,
+    "AutoPlay-Chip Label wechselt: " + chip0.ap +
+    " -> " + ap1.ap);
+  await phone.evaluate(() =>
+    document.getElementById("handy-autoplay-chip").click());
+  await sleep(1200);
+  ok("Aufbau-/AutoPlay-Chips Trigger, Label/aria + " +
+     "Fremdaenderung synchron");
+
+
+
+
   // Vorschau-Fenster fest im Startbildschirm: aus =
   // Platzhalter ohne Frames, Toggle an = Frames,
   // Toggle aus = Frames stoppen, Wischen auf Fenster
@@ -370,7 +748,7 @@ try {
   assert.equal(win0.imgHidden, true);
   assert.equal(win0.touchAction, "none",
     "Interface slidet nicht (touch-action none)");
-  assert.match(win0.toggle, /Vorschau ein/);
+  assert.match(win0.toggle, /👁 Ein/);
   const frames0 = await phone.evaluate(() =>
     FOL_HANDY.state().previewFrames);
   await sleep(1600);
@@ -387,9 +765,14 @@ try {
       .startsWith("data:image") &&
     FOL_HANDY.state().previewFrames > 0,
     "Vorschau-Fenster ein mit Frames", 10000);
-  const deskPrev = await control.evaluate(() =>
-    document.getElementById("folPreviewImg")?.hidden);
-  assert.equal(deskPrev, true);
+  // Desktop-Vorschau Standard klein an (Phase 1.2),
+  // Handy-Default bleibt aus (oben geprueft).
+  const deskPrev = await control.evaluate(() => ({
+    hidden: document.getElementById("folPreviewImg")?.hidden,
+    mode: window.FOL_OUTPUT?.previewMode?.(),
+  }));
+  assert.equal(deskPrev.mode, "small");
+  assert.equal(deskPrev.hidden, false);
   await phone.evaluate(() => {
     document.getElementById("handy-root").scrollTo(0, 0); });
   await sleep(250);
@@ -418,13 +801,17 @@ try {
     const r = document.getElementById("handy-root");
     return [r.scrollLeft, r.scrollTop]; });
   await touchSwipe(phone, c.x - 110, c.y, c.x + 110, c.y + 4);
-  await waitFor(phone, () =>
-    FOL_HANDY.state().activeSlot !== null &&
-    FOL_HANDY.state().activePreset !== undefined,
-    "Touch rechts auf Fenster: Preset wechselt", 10000);
-  await phone.waitForFunction(v =>
-    FOL_HANDY.state().activeSlot !== v,
-    { timeout: 10000, polling: 150 }, slotWin);
+  try {
+    await phone.waitForFunction(v =>
+      FOL_HANDY.state().activeSlot !== v,
+      { timeout: 6000, polling: 150 }, slotWin);
+  } catch {
+    c = await boxCenter(phone, "#handy-preview-window");
+    await touchSwipe(phone, c.x - 110, c.y, c.x + 110, c.y + 4);
+    await phone.waitForFunction(v =>
+      FOL_HANDY.state().activeSlot !== v,
+      { timeout: 10000, polling: 150 }, slotWin);
+  }
   const scroll1 = await phone.evaluate(() => {
     const r = document.getElementById("handy-root");
     return [r.scrollLeft, r.scrollTop]; });
@@ -452,6 +839,104 @@ try {
   ok("Vorschau-Fenster: Platzhalter ohne Frames, Toggle " +
      "an/aus mit Frames-Stopp, Touch-Wischen Fenster+" +
      "Karte wechselt Preset ohne Slide, Feedback sichtbar");
+
+  // Phase 1.2 Handy-Wischen rauf/runter NUR auf dem
+  // Vorschau-Fenster (wie Original-Handyversion):
+  // rauf = Ueberrasch mich, runter = Abbau -> Aufbau
+  // nach Modus, auch bei Auto-Aufbau-Kippschalter aus.
+  // Vorschau ist hier AUS; danach auch mit Vorschau AN.
+  await phone.evaluate(() => {
+    document.getElementById("handy-root").scrollTo(0, 0); });
+  await sleep(250);
+  c = await boxCenter(phone, "#handy-preview-window");
+  await touchSwipe(phone, c.x, c.y + 55, c.x + 3, c.y - 55);
+  await waitFor(phone, () =>
+    /Überrasch mich/.test(
+      document.getElementById("handy-message").textContent) &&
+    FOL_HANDY.state().dirty === true,
+    "Wischen rauf auf Fenster: Ueberrasch mich", 10000);
+  // Kippschalter aus (echter Param-Weg), Spiegel abwarten.
+  await phone.evaluate(() => FOL_HANDY.send(
+    { type: "param.batch",
+      changes: [{ key: "autoBuild.enabled", value: false }] }));
+  await waitFor(phone, () =>
+    FOL_HANDY.state().autoBuild.enabled === false,
+    "Auto-Aufbau-Kippschalter aus am Handy gespiegelt", 10000);
+  await phone.evaluate(() => {
+    document.getElementById("handy-root").scrollTo(0, 0); });
+  await sleep(250);
+  c = await boxCenter(phone, "#handy-preview-window");
+  await touchSwipe(phone, c.x, c.y - 55, c.x + 3, c.y + 55);
+  await waitFor(phone, () =>
+    /Abbau → Aufbau nach Modus/.test(
+      document.getElementById("handy-message").textContent),
+    "Wischen runter auf Fenster: Abbau-Aufbau-Meldung", 10000);
+  // Sequenz laeuft im Output: Aufbau-Ziel kommt zurueck
+  // auf 1 (Modus gilt trotz Kippschalter aus), Schalter
+  // bleibt aus.
+  await phone.waitForFunction(() =>
+    FOL_HANDY.state().buildTarget === 1 &&
+    FOL_HANDY.state().autoBuild.enabled === false,
+    { timeout: 20000, polling: 200 });
+  // Sequenz (Modus "Naechstes Preset") voll auslaufen
+  // lassen, sonst wechselt der Slot noch waehrend der
+  // Folge-Checks.
+  await sleep(4500);
+  // Vertikal AUSSERHALB des Fensters loest nichts aus
+  // (Seite scrollt normal).
+  const slotBeforeOut = await phone.evaluate(() =>
+    FOL_HANDY.state().activeSlot);
+  c = await boxCenter(phone, "#handy-preset-hint");
+  await touchSwipe(phone, c.x, c.y + 55, c.x + 3, c.y - 55);
+  await sleep(700);
+  assert.equal(await phone.evaluate(() =>
+    FOL_HANDY.state().activeSlot), slotBeforeOut,
+    "vertikal ausserhalb: kein Presetwechsel");
+  assert.match(await phone.evaluate(() =>
+    document.getElementById("handy-message").textContent),
+    /Abbau → Aufbau nach Modus/,
+    "vertikal ausserhalb: keine neue Aktion");
+  // Diagonal auf dem Fenster: nichts Doppeltes.
+  await phone.evaluate(() => {
+    document.getElementById("handy-root").scrollTo(0, 0); });
+  await sleep(250);
+  c = await boxCenter(phone, "#handy-preview-window");
+  await touchSwipe(phone, c.x - 50, c.y + 50, c.x + 50, c.y - 50);
+  await sleep(700);
+  assert.equal(await phone.evaluate(() =>
+    FOL_HANDY.state().activeSlot), slotBeforeOut,
+    "diagonal: kein Presetwechsel");
+  assert.match(await phone.evaluate(() =>
+    document.getElementById("handy-message").textContent),
+    /Abbau → Aufbau nach Modus/,
+    "diagonal: keine Doppel-Aktion");
+  // Vorschau AN: rauf geht auch dann.
+  await phone.evaluate(() =>
+    document.getElementById("handy-preview-toggle").click());
+  await waitFor(phone, () => FOL_HANDY.state().previewOn &&
+    FOL_HANDY.state().previewFrames > 0,
+    "Vorschau wieder an", 10000);
+  await phone.evaluate(() => {
+    document.getElementById("handy-root").scrollTo(0, 0); });
+  await sleep(250);
+  c = await boxCenter(phone, "#handy-preview-window");
+  await touchSwipe(phone, c.x, c.y + 55, c.x + 3, c.y - 55);
+  await waitFor(phone, () =>
+    /Überrasch mich/.test(
+      document.getElementById("handy-message").textContent),
+    "Wischen rauf bei Vorschau AN: Ueberrasch mich", 10000);
+  await phone.evaluate(() =>
+    document.getElementById("handy-preview-toggle").click());
+  // Kippschalter fuer Folgetests wieder an.
+  await phone.evaluate(() => FOL_HANDY.send(
+    { type: "param.batch",
+      changes: [{ key: "autoBuild.enabled", value: true }] }));
+  await waitFor(phone, () =>
+    FOL_HANDY.state().autoBuild.enabled === true,
+    "Auto-Aufbau wieder an", 10000);
+  ok("Handy-Wischen rauf/runter nur Vorschau-Fenster " +
+     "(an+aus): Surprise, Abbau->Aufbau nach Modus auch " +
+     "bei Kippschalter aus, vertikal aussen/diagonal ohne Aktion");
 
   // Mehr-Gruppen einklappbar, Standardzustaende, kein Overlay
   await phone.evaluate(() =>
@@ -561,6 +1046,12 @@ try {
   ok("Fernbedienungs-Preset Handy laedt, Zeit global sichtbar");
 
   // Desktop-Reload uebernimmt, pusht nichts Altes
+  // (inkl. aktivem Cover: Button nach Reload markiert)
+  await control.evaluate(() =>
+    document.getElementById("coverBlackBtn").click());
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().cover === "black",
+    "Cover Schwarz vor Desktop-Reload");
   const beforeReload = await output.evaluate(() => ({
     preset: activePresetName, sp: cw.speed,
     locked: SPEED_LOCK.locked }));
@@ -580,8 +1071,17 @@ try {
     preset: activePresetName, sp: cw.speed,
     locked: SPEED_LOCK.locked }));
   assert.deepEqual(afterReload, beforeReload);
-  ok("Desktop-Reload: Output-Zustand uebernommen, kein " +
-     "stale Push");
+  await waitFor(control, () =>
+    document.getElementById("coverBlackBtn")
+      ?.getAttribute("aria-pressed") === "true",
+    "Desktop-Reload uebernimmt Cover Schwarz", 10000);
+  await control.evaluate(() =>
+    document.getElementById("coverBlackBtn").click());
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().cover === "none",
+    "Cover nach Reload wieder aus");
+  ok("Desktop-Reload: Output-Zustand + Cover uebernommen, " +
+     "kein stale Push");
 
   // Handy weg -> Countdown, Desktop-Befehl bricht ab
   await phone.close();
@@ -612,11 +1112,22 @@ try {
     FOL_HANDY.state().activePreset);
   const outPreset = await output.evaluate(() => activePresetName);
   assert.equal(adoptedPreset, outPreset);
+  // Edge Phase 1.2: aktives Cover + Karenz abgelaufen
+  // -> AutoPlay startet UND Cover geht mit Fade aus
+  await phone.evaluate(() =>
+    document.getElementById("handy-cover-black").click());
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().cover === "black",
+    "Cover Schwarz vor Handy-Wegfall");
   await phone.close();
   await waitFor(output, () =>
     FOL_OUTPUT.status().autoPlay.playing === true,
     "AutoPlay nach Karenz (Test 3 s statt 30 s)", 15000);
-  ok("Handy Reconnect adoptiert; Wegfall -> AutoPlay nach Karenz");
+  await waitFor(output, () =>
+    FOL_OUTPUT.status().cover === "none",
+    "Cover geht bei Karenz-Ablauf aus", 10000);
+  ok("Handy Reconnect adoptiert; Wegfall -> AutoPlay nach " +
+     "Karenz + Cover aus (Edge)");
 
   // Handy zurueck, Desktop weg: Handy allein handlungsfaehig
   phone = await phoneCtx.newPage();
@@ -632,9 +1143,24 @@ try {
   await waitFor(phone, () =>
     FOL_HANDY.state().desktopPresent === false,
     "Desktop weg am Handy ehrlich", 10000);
-  const audioText = await phone.evaluate(() =>
-    document.getElementById("handy-status").textContent);
-  assert.match(audioText, /Audio: Desktop fehlt/);
+  // Desktop weg: Ampel gelb (kein Rot), Audio ehrlich
+  // im Info-Popup statt Chip.
+  const deskWeg = await phone.evaluate(() => {
+    document.getElementById("handy-desktop-ampel").click();
+    return {
+      dot: document.querySelector(
+        "#handy-desktop-ampel .handy-dot").className,
+      pop: document.getElementById(
+        "handy-status-info-pop").textContent,
+    };
+  });
+  assert.match(deskWeg.dot, /wait/);
+  assert.match(deskWeg.pop, /Desktop: weg/);
+  assert.match(deskWeg.pop, /Audio: weg/);
+  assert.match(deskWeg.pop, /kein PC-Audio/);
+  await phone.evaluate(() =>
+    document.getElementById("handy-status-info-close")
+      .click());
   await phone.evaluate(() =>
     document.getElementById("handy-slot-2").click());
   await waitFor(output, () =>
@@ -665,19 +1191,24 @@ try {
   await waitFor(output, () =>
     FOL_OUTPUT.status().preset === "red",
     "Slot aus Cache ohne Desktop ladbar", 15000);
-  ok("Handy-Modus: Cache-Namen + Slot laden ohne Desktop");
+  assert.equal(await output.evaluate(() =>
+    FOL_OUTPUT.status().cover), "none",
+    "Frischer Output ohne Cover (Handy-Modus)");
+  ok("Handy-Modus: Cache-Namen + Slot laden ohne Desktop, Cover aus");
 
   // Wischen rechts = naechstes, links = vorheriges
   // (echte Touch-Emulation auf der Statuszeile)
   const slotBefore = await phone.evaluate(() =>
     FOL_HANDY.state().activeSlot);
-  let sc = await boxCenter(phone, "#handy-status");
+  // Statuszeile hat jetzt Ampel-/Chip-Buttons (vom
+  // Wischen ausgenommen): auf Kartenflaeche wischen.
+  let sc = await boxCenter(phone, "#handy-preset-hint");
   await touchSwipe(phone, 60, sc.y, 300, sc.y + 5);
   await waitFor(phone, () =>
     FOL_HANDY.state().activeSlot !== null &&
     FOL_HANDY.state().activePreset !== "red",
     "Touch-Wischen rechts = naechstes Preset", 10000);
-  sc = await boxCenter(phone, "#handy-status");
+  sc = await boxCenter(phone, "#handy-preset-hint");
   await touchSwipe(phone, 320, sc.y, 70, sc.y + 4);
   await phone.waitForFunction(
     v => FOL_HANDY.state().activeSlot === v,
@@ -733,6 +1264,21 @@ try {
   assert.doesNotMatch(stAmber.dotCls, /\bon\b/);
   assert.match(stAmber.banner,
     /Relay verbunden, aber Output weg/);
+  const coverBeforeAway = await phone.evaluate(() =>
+    FOL_HANDY.state().cover);
+  await phone.evaluate(() =>
+    document.getElementById("handy-cover-black").click());
+  await sleep(400);
+  const coverAway = await phone.evaluate(() => ({
+    cover: FOL_HANDY.state().cover,
+    msg: document.getElementById("handy-message")
+      ?.textContent || "",
+    pressed: document.getElementById("handy-cover-black")
+      .getAttribute("aria-pressed"),
+  }));
+  assert.equal(coverAway.cover, coverBeforeAway,
+    "Output weg: Cover nicht markiert");
+  assert.match(coverAway.msg, /nicht gesendet/);
   await phone.screenshot(
     { path: shotDir + "/handy-output-weg.png" });
   output = await outCtx.newPage();
@@ -804,11 +1350,14 @@ try {
     "public loaded=" + loaded);
   const pubRemote = await pub.evaluate(() => ({
     top: !!document.getElementById("handyTopStatus"),
+    cover: !!document.getElementById("coverBlackBtn"),
+    shutdown: !!document.getElementById("shutdownAllBtn"),
     preview: !!document.getElementById("outputPreviewBtn"),
     panel: !!document.getElementById("handyBox"),
   }));
   assert.deepEqual(pubRemote,
-    { top: false, preview: false, panel: false });
+    { top: false, preview: false, panel: false,
+      cover: false, shutdown: false });
   ok("Oeffentliche Route laedt keinen Handy-/Output-Code: " +
      loaded);
 
@@ -817,6 +1366,34 @@ try {
     JSON.stringify(Object.entries(localStorage).sort()));
   assert.equal(outStorageAfter, outStorageBefore);
   ok("Output-Storage byte-identisch");
+
+
+  if (control.isClosed()) {
+    control = await ctlCtx.newPage();
+    await control.setViewport({ width: 1500, height: 950 });
+    await control.goto(BASE + "/?steuerung=1&relay=1");
+    await sleep(2500);
+  }
+  // Phase 1.2 Ja-End-to-End (ganz am Ende, Relay endet):
+  // Desktop Ja -> Handy-Meldung, Relay-Exit 0.
+  await control.evaluate(() => {
+    document.getElementById("shutdownAllBtn")
+      .scrollIntoView({ block: "center" });
+    document.getElementById("shutdownAllBtn").click();
+  });
+  await sleep(300);
+  const relayExitP = new Promise(r => relay.once("exit", r));
+  await control.evaluate(() =>
+    document.getElementById("shutdownYesBtn").click());
+  await waitFor(phone, () =>
+    /Desktop hat alles geschlossen/.test(
+      document.getElementById("handy-message").textContent),
+    "Handy-Meldung Alles geschlossen", 10000);
+  const relayExit = await Promise.race([
+    relayExitP, sleep(8000).then(() => "timeout")]);
+  assert.equal(relayExit, 0,
+    "Relay muss nach Ja mit Exit 0 enden");
+  ok("Alles schließen Ja: Handy benachrichtigt, Relay Exit 0");
 
   console.log(`\n${passed} Zwei-Steuerungen-Tests bestanden`);
 } catch (e) {
